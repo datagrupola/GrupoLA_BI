@@ -1450,7 +1450,7 @@ export default function LaRousseDashboard() {
       ) : (
         data && (
           <>
-            {rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual incompleta: no se calcula el avance hasta tener datos comparables de todas las sucursales.</p>}
+            {rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
             <section className="lr4-lead" aria-label="Indicadores principales">
               <Card hero label="Venta neta"
                 value={m.sales.known ? money(m.sales.knownNet) : "No disponible"}

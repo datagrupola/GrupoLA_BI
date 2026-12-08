@@ -132,3 +132,12 @@ test("Missing cuts are 1 for 15/16, 0 for 16/16, and unavailable without a globa
   assert.equal(noCutoff.cutoffDay, null);
   assert.equal(missing(noCutoff), null);
 });
+
+
+test("F02: reported-sales completeness notice does not contradict goal progress", () => {
+  const source = src;
+  assert.ok(source.includes('rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
+  assert.ok(!source.includes("Venta mensual incompleta: no se calcula el avance"));
+  assert.ok(source.includes("<GoalProgress metrics={goal} />"));
+  assert.ok(source.includes("Sin datos suficientes para calcular el avance"));
+});
