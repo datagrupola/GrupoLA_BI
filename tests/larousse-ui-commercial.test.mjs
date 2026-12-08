@@ -15,7 +15,8 @@ test("BI-01 shows conversion and pieces/ticket from the audited same-population 
 
 test("BI-02 queries the unfiltered month to preserve the GLOBAL cutoff with a selected branch", () => {
   assert.ok(src.includes('branch ? read("").catch(() => null)'));
-  assert.ok(src.includes("(branch ? global?.rows : selected.rows) || []"));
+  assert.ok(src.includes("const globalData = branch ? global : selected;"));
+  assert.match(src, /setGlobalCutoff\(commercialCutoffDate\(\s*globalData\?\.rows \|\| \[\], month,\s*coverageContext\(globalData\?\.branches, month, globalData\?\.queried_at\),\s*\)\)/);
   assert.ok(src.includes("setGlobalCutoff(commercialCutoffDate("));
   assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage)"));
   assert.ok(!src.includes("setGlobalCutoff(commercialCutoffDate(selected.rows"));

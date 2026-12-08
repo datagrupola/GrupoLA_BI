@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   commercialMetrics,
+  commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
   formatHundredths,
@@ -492,4 +493,100 @@ test("León Centro: daily obligations extend beyond the last reported cut",()=>{
 
   for(let i=0;i<days.length;i++)
     assert.equal(days[i].net,measured[0].days[i].net);
+});
+
+
+test("A01: pre-effective cuts do not change global divisor or goal progress", () => {
+  const data = lcFixture(9, (id, day) => id === lcA && day === 9);
+  const ctx = coverageContext(data.branches, lcMonth, data.queried_at);
+
+  const control = commercialCutoffDate(data.rows, lcMonth, ctx);
+  assert.equal(control, lcDate(8));
+  assert.equal(commercialGoalMetrics(data.rows, data.targets, ctx).fullNet, 80000n);
+
+  const early = lcRow(lcB, 9);
+  data.rows.push(early);
+  const snapshot = structuredClone(data);
+
+  const cutoff = commercialCutoffDate(data.rows, lcMonth, ctx);
+  assert.equal(cutoff, lcDate(8));
+
+  const p = lcProjection(data, cutoff);
+  assert.equal(p.countedPairs, 8);
+  assert.equal(p.expectedPairs, 9);
+  assert.equal(p.cutoffDay, 8);
+  assert.equal(p.projectedNet, 310000n);
+
+  const goal = commercialGoalMetrics(data.rows, data.targets, ctx);
+  assert.equal(goal.fullNet, 80000n);
+  assert.equal(goal.target, 2000000n);
+  assert.equal(goal.remaining, 1920000n);
+  assert.equal(percent(goal.fullNet, goal.target), "4.00%");
+
+  const reported = commercialMetrics(data.rows, data.targets);
+  assert.equal(reported.sales.knownNet, 90000n);
+  assert.equal(reported.fullNet, 90000n);
+  assert.equal(reported.tickets.value, 18n);
+
+  const scoped = lcProjection(data, cutoff, lcA);
+  assert.equal(scoped.cutoffDay, 8);
+  assert.equal(scoped.projectedNet, 310000n);
+
+  const individual = commercialGoalMetrics(
+    data.rows.filter(r => r.branch_id === lcA),
+    data.targets.filter(t => t.branch_id === lcA),
+    ctx,
+  );
+  assert.equal(individual.fullNet, 80000n);
+  assert.equal(individual.target, 1000000n);
+
+  const earlyOnly = commercialGoalMetrics(
+    [early],
+    data.targets.filter(t => t.branch_id === lcB),
+    ctx,
+  );
+  assert.equal(earlyOnly.fullNet, null);
+  assert.equal(earlyOnly.target, 1000000n);
+
+  assert.deepEqual(data, snapshot);
+});
+
+test("A01: eligible day 10 advances global cutoff and goal without erasing day 9", () => {
+  const data = lcFixture(9, (id, day) => id === lcA && day === 9);
+  data.rows.push(lcRow(lcB, 9), lcRow(lcB, 10));
+  data.queried_at = "2026-12-11T06:00:00Z";
+
+  const snapshot = structuredClone(data);
+  const ctx = coverageContext(data.branches, lcMonth, data.queried_at);
+  const cutoff = commercialCutoffDate(data.rows, lcMonth, ctx);
+
+  assert.equal(cutoff, lcDate(10));
+
+  const p = lcProjection(data, cutoff);
+  assert.equal(p.countedPairs, 9);
+  assert.equal(p.expectedPairs, 11);
+  assert.equal(p.cutoffDay, 10);
+  assert.equal(p.projectedNet, null);
+
+  const goal = commercialGoalMetrics(data.rows, data.targets, ctx);
+  assert.equal(goal.fullNet, 90000n);
+  assert.equal(goal.target, 2000000n);
+  assert.equal(goal.remaining, 1910000n);
+  assert.equal(commercialMetrics(data.rows, data.targets).sales.knownNet, 100000n);
+
+  const scoped = lcProjection(data, cutoff, lcA);
+  assert.equal(scoped.cutoffDay, 10);
+  assert.equal(scoped.projectedNet, 248000n);
+
+  const leon = commercialGoalMetrics(
+    data.rows.filter(r => r.branch_id === lcB),
+    data.targets.filter(t => t.branch_id === lcB),
+    ctx,
+  );
+
+  assert.equal(leon.fullNet, 10000n);
+  assert.equal(leon.target, 1000000n);
+  assert.equal(leon.remaining, 990000n);
+
+  assert.deepEqual(data, snapshot);
 });

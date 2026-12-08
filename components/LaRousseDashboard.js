@@ -14,6 +14,7 @@ import { projectedPerformanceTier, compareProjectedCompliance } from "../lib/lar
 import { comparisonWindows, periodComparison } from "../lib/larousse-comparison.mjs";
 import {
   commercialMetrics,
+  commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
   formatHundredths,
@@ -1134,6 +1135,8 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
       return {
         ...b,
         m: commercialMetrics(scopedRows, scopedTargets),
+        goal: commercialGoalMetrics(scopedRows, scopedTargets,
+          coverageContext(data.branches,month,data.queried_at)),
         projection: commercialProjection(scopedRows, scopedTargets, month, globalCutoff,
           coverageContext(data.branches,month,data.queried_at)),
       };
@@ -1178,12 +1181,12 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
                 <td>{percent(b.projection.projectedNet, b.m.target)}</td>
                 <td>{money(b.m.target)}</td>
                 <td><div className="lr4-mini-progress">
-                  <div className={"lr4-track" + (visualProgress(b.m.fullNet, b.m.target) === null ? " lr4-track-empty" : "")}>
-                    {visualProgress(b.m.fullNet, b.m.target) !== null && <span style={{ width: visualProgress(b.m.fullNet, b.m.target) + "%" }} />}
+                  <div className={"lr4-track" + (visualProgress(b.goal.fullNet, b.goal.target) === null ? " lr4-track-empty" : "")}>
+                    {visualProgress(b.goal.fullNet, b.goal.target) !== null && <span style={{ width: visualProgress(b.goal.fullNet, b.goal.target) + "%" }} />}
                   </div>
-                  <strong>{percent(b.m.fullNet, b.m.target)}</strong>
+                  <strong>{percent(b.goal.fullNet, b.goal.target)}</strong>
                 </div></td>
-                <td>{money(b.m.remaining)}</td>
+                <td>{money(b.goal.remaining)}</td>
                 <td>
                   {percent(
                     overall.complete ? b.m.fullNet : null,
@@ -1217,8 +1220,8 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
               </summary>
               <dl className="lr16-ranking-mobile-extra">
                 <div><dt>Venta neta</dt><dd>{b.m.sales.known ? money(b.m.sales.knownNet) : "No disponible"}</dd></div>
-                <div><dt>Avance actual</dt><dd>{percent(b.m.fullNet, b.m.target)}</dd></div>
-                <div><dt>Faltante</dt><dd>{money(b.m.remaining)}</dd></div>
+                <div><dt>Avance actual</dt><dd>{percent(b.goal.fullNet, b.goal.target)}</dd></div>
+                <div><dt>Faltante</dt><dd>{money(b.goal.remaining)}</dd></div>
                 <div><dt>Participación</dt><dd>{percent(overall.complete ? b.m.fullNet : null, overall.fullNet)}</dd></div>
                 <div><dt>Cortes faltantes</dt><dd><MissingCuts projection={b.projection} /></dd></div>
                 <div><dt>Tickets</dt><dd>{number(b.m.tickets.value)}</dd></div>
@@ -1332,8 +1335,10 @@ export default function LaRousseDashboard() {
                 b.id===branch?b:{id:b.id,name:b.name,coverage_status:"UNAVAILABLE"})
             : selected.branches);
           setChartRows(branch ? (global?.rows || selected.rows) : selected.rows);
+          const globalData = branch ? global : selected;
           setGlobalCutoff(commercialCutoffDate(
-            (branch ? global?.rows : selected.rows) || [], month,
+            globalData?.rows || [], month,
+            coverageContext(globalData?.branches, month, globalData?.queried_at),
           ));
         }
       })
@@ -1386,6 +1391,7 @@ export default function LaRousseDashboard() {
   }, [data, month, branch, coverage.through, comparisonMode, reload]);
   const rows = data?.rows || [],
     m = commercialMetrics(rows, data?.targets || []),
+    goal = commercialGoalMetrics(rows, data?.targets || [], coverage),
     forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage);
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
@@ -1451,7 +1457,7 @@ export default function LaRousseDashboard() {
                 note={!m.complete && rows.length ? "Subtotal disponible · excluye históricos" : null} />
               <Card label="Meta mensual" value={money(m.target)}
                 note={m.targetKnown < data.targets.length ? "Faltan metas por configurar" : null} />
-              <GoalProgress metrics={m} />
+              <GoalProgress metrics={goal} />
               <Forecast forecast={forecast} />
             </section>
             <section className="lr4-activity" aria-label="Indicadores de tienda">
