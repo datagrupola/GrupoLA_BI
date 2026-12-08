@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   commercialMetrics,
+  commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
   formatHundredths,
@@ -290,4 +291,302 @@ test("BI-02 handles February leap years, month bounds and no target for net-only
   assert.equal(b.projectedNet, 70000n);
   assert.equal(commercialCutoffDate([row({ date: "2025-02-29" })], "2025-02"), null);
   assert.equal(commercialProjection([leap], target, "not-a-month", "2024-02-04").projectedNet, null);
+});
+
+import {
+  completedThrough,coverageContext,obligationCoverage,
+} from "../lib/larousse-coverage.mjs";
+import { validateCommercialV3 } from "../lib/larousse-commercial.mjs";
+import {
+  branchDailyMetrics,coverageTimeline,withDailyCoverage,
+} from "../lib/larousse-branch-series.mjs";
+
+const lcId=n=>`20000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
+const lcA=lcId(1),lcB=lcId(2);
+const lcMonth="2026-12";
+const lcDate=d=>lcMonth+"-"+String(d).padStart(2,"0");
+const lcBranches=[
+  {id:lcA,name:"A",coverage_status:"KNOWN",required_from:null},
+  {id:lcB,name:"B",coverage_status:"KNOWN",required_from:"2026-12-10"},
+];
+
+const lcTargets=lcBranches.map(b=>({
+  branch_id:b.id,amount:"10000.00",updated_at:null,
+}));
+
+function lcRow(branch_id,day){
+  return {
+    branch_id,date:lcDate(day),
+    cut_id:branch_id+"-"+day,
+    revision_id:"revision-"+branch_id+"-"+day,
+    count:1,state:"APPROVED",
+    source_kind:"OPS",historical:false,
+    net_sales:"100.00",declared_total:"100.00",
+    cut_expenses:"0.00",tickets:"2",footfall:"5",pieces:"3",
+  };
+}
+
+function lcFixture(day,omit=()=>false){
+  const rows=[];
+  for(let d=1;d<=day;d++){
+    if(!omit(lcA,d))rows.push(lcRow(lcA,d));
+    if(d>=10&&!omit(lcB,d))rows.push(lcRow(lcB,d));
+  }
+
+  return validateCommercialV3({
+    schema:"finance-bi-commercial-v3",
+    month:lcMonth,
+    queried_at:lcDate(day+1)+"T06:00:00Z",
+    branches:lcBranches,
+    rows,targets:lcTargets,
+  },lcMonth,null);
+}
+
+function lcProjection(data,globalDate,branch){
+  const rows=data.rows.filter(r=>!branch||r.branch_id===branch);
+  const targets=data.targets.filter(t=>!branch||t.branch_id===branch);
+  return commercialProjection(
+    rows,targets,lcMonth,globalDate,
+    coverageContext(data.branches,lcMonth,data.queried_at),
+  );
+}
+
+test("León Centro: closed operational days 9/11/13 and unchanged projection before activation",()=>{
+  for(const [day,expected] of [[9,9],[10,11],[11,13]]){
+    const data=lcFixture(day);
+    const p=lcProjection(data,lcDate(day));
+
+    assert.equal(p.expectedPairs,expected);
+    assert.equal(p.countedPairs,expected);
+    assert.equal(p.knownMissingPairs,0);
+    assert.equal(p.cutoffDay,day);
+
+    assert.equal(
+      lcProjection(data,lcDate(day),lcA).projectedNet,
+      310000n,
+    );
+
+    if(day===9)assert.equal(p.projectedNet,310000n);
+    else{
+      assert.equal(p.projectedNet,null);
+      assert.match(p.projectionReason,/períodos elegibles distintos/);
+    }
+
+    const individual=lcProjection(data,lcDate(day),lcB);
+    assert.equal(individual.expectedPairs,Math.max(0,day-9));
+  }
+});
+
+test("León Centro: actual missing cut and entirely absent day remain visible",()=>{
+  const missing=lcFixture(10,(id,d)=>id===lcB&&d===10);
+  const p=lcProjection(missing,lcDate(10));
+
+  assert.equal(p.expectedPairs,11);
+  assert.equal(p.countedPairs,10);
+  assert.equal(p.knownMissingPairs,1);
+  assert.equal(p.projectedNet,null);
+
+  const noDay10=lcFixture(10,(_,d)=>d===10);
+  const q=lcProjection(noDay10,lcDate(9));
+
+  assert.equal(q.expectedPairs,11);
+  assert.equal(q.countedPairs,9);
+  assert.equal(q.knownMissingPairs,2);
+  assert.equal(q.cutoffDay,9);
+  assert.equal(q.projectedNet,null);
+
+  const before=lcProjection(
+    lcFixture(11,(id,d)=>id===lcB&&d===10),
+    lcDate(11),
+  );
+
+  assert.equal(before.expectedPairs,13);
+  assert.equal(before.countedPairs,12);
+  assert.deepEqual(before.missing,[{
+    branch_id:lcB,date:"2026-12-10",
+  }]);
+});
+
+test("León Centro: Mexico midnight, historical and partial day boundaries",()=>{
+  assert.equal(completedThrough(
+    lcMonth,"2026-12-11T05:59:59Z"),"2026-12-09");
+  assert.equal(completedThrough(
+    lcMonth,"2026-12-11T06:00:00Z"),"2026-12-10");
+  assert.equal(completedThrough(
+    "2026-11","2026-12-11T06:00:00Z"),"2026-11-30");
+  assert.equal(completedThrough(
+    "2027-01","2026-12-11T06:00:00Z"),null);
+
+  const ctx=coverageContext(
+    lcBranches,"2026-11","2026-12-11T06:00:00Z");
+  const historical=obligationCoverage(
+    [],[lcA,lcB],"2026-11-01","2026-11-30",ctx);
+
+  assert.equal(historical.expectedPairs,30);
+  assert.equal(historical.missing.some(x=>x.branch_id===lcB),false);
+
+  const data=lcFixture(10);
+  data.queried_at="2026-12-10T20:00:00Z";
+
+  const partial=lcProjection(data,"2026-12-10");
+
+  assert.equal(partial.expectedPairs,9);
+  assert.equal(partial.countedPairs,9);
+  assert.equal(partial.cutoffDay,10);
+});
+
+test("León Centro: early records never satisfy obligations; sales stay present",()=>{
+  const data=lcFixture(10);
+  const early=lcRow(lcB,9);
+  data.rows.push(early);
+
+  const p=lcProjection(data,lcDate(10));
+
+  assert.equal(p.expectedPairs,11);
+  assert.equal(p.countedPairs,11);
+  assert.ok(data.rows.includes(early));
+  assert.equal(p.knownMissingPairs,0);
+});
+
+test("León Centro: unknown date cannot turn into null or false zero",()=>{
+  const data=lcFixture(10,(id,d)=>id===lcA&&d===10);
+
+  for(const branch of [
+    {id:lcB,name:"B",coverage_status:"UNAVAILABLE"},
+    {id:lcB,name:"B",coverage_status:"KNOWN"},
+    {id:lcB,name:"B",coverage_status:"KNOWN",required_from:"2026-02-30"},
+  ]){
+    const validated=validateCommercialV3({
+      ...data,branches:[lcBranches[0],branch],
+    },lcMonth,null);
+
+    assert.equal(validated.branches[1].coverage_status,"UNAVAILABLE");
+    assert.equal(Object.hasOwn(validated.branches[1],"required_from"),false);
+    assert.deepEqual(validated.rows,data.rows);
+
+    const p=lcProjection(validated,lcDate(10));
+
+    assert.equal(p.expectedPairs,null);
+    assert.equal(p.knownExpectedPairs,10);
+    assert.equal(p.knownMissingPairs,1);
+    assert.deepEqual(p.unknownIds,[lcB]);
+    assert.equal(p.projectedNet,null);
+  }
+});
+
+test("León Centro: daily obligations extend beyond the last reported cut",()=>{
+  const data=lcFixture(10,(_,d)=>d===10);
+  const ctx=coverageContext(data.branches,lcMonth,data.queried_at);
+  const dates=coverageTimeline(data.rows,ctx);
+
+  assert.equal(dates.at(-1),"2026-12-10");
+
+  const measured=branchDailyMetrics(
+    data.rows,dates,[lcA,lcB],"consolidated");
+
+  const covered=withDailyCoverage(measured,data.rows,ctx);
+  const days=covered[0].days;
+
+  assert.equal(days[8].cuts.expected,1);
+  assert.equal(days[9].cuts.expected,2);
+  assert.deepEqual(days[9].cuts.missingIds,[lcA,lcB]);
+
+  for(let i=0;i<days.length;i++)
+    assert.equal(days[i].net,measured[0].days[i].net);
+});
+
+
+test("A01: pre-effective cuts do not change global divisor or goal progress", () => {
+  const data = lcFixture(9, (id, day) => id === lcA && day === 9);
+  const ctx = coverageContext(data.branches, lcMonth, data.queried_at);
+
+  const control = commercialCutoffDate(data.rows, lcMonth, ctx);
+  assert.equal(control, lcDate(8));
+  assert.equal(commercialGoalMetrics(data.rows, data.targets, ctx).fullNet, 80000n);
+
+  const early = lcRow(lcB, 9);
+  data.rows.push(early);
+  const snapshot = structuredClone(data);
+
+  const cutoff = commercialCutoffDate(data.rows, lcMonth, ctx);
+  assert.equal(cutoff, lcDate(8));
+
+  const p = lcProjection(data, cutoff);
+  assert.equal(p.countedPairs, 8);
+  assert.equal(p.expectedPairs, 9);
+  assert.equal(p.cutoffDay, 8);
+  assert.equal(p.projectedNet, 310000n);
+
+  const goal = commercialGoalMetrics(data.rows, data.targets, ctx);
+  assert.equal(goal.fullNet, 80000n);
+  assert.equal(goal.target, 2000000n);
+  assert.equal(goal.remaining, 1920000n);
+  assert.equal(percent(goal.fullNet, goal.target), "4.00%");
+
+  const reported = commercialMetrics(data.rows, data.targets);
+  assert.equal(reported.sales.knownNet, 90000n);
+  assert.equal(reported.fullNet, 90000n);
+  assert.equal(reported.tickets.value, 18n);
+
+  const scoped = lcProjection(data, cutoff, lcA);
+  assert.equal(scoped.cutoffDay, 8);
+  assert.equal(scoped.projectedNet, 310000n);
+
+  const individual = commercialGoalMetrics(
+    data.rows.filter(r => r.branch_id === lcA),
+    data.targets.filter(t => t.branch_id === lcA),
+    ctx,
+  );
+  assert.equal(individual.fullNet, 80000n);
+  assert.equal(individual.target, 1000000n);
+
+  const earlyOnly = commercialGoalMetrics(
+    [early],
+    data.targets.filter(t => t.branch_id === lcB),
+    ctx,
+  );
+  assert.equal(earlyOnly.fullNet, null);
+  assert.equal(earlyOnly.target, 1000000n);
+
+  assert.deepEqual(data, snapshot);
+});
+
+test("A01: eligible day 10 advances global cutoff and goal without erasing day 9", () => {
+  const data = lcFixture(9, (id, day) => id === lcA && day === 9);
+  data.rows.push(lcRow(lcB, 9), lcRow(lcB, 10));
+  data.queried_at = "2026-12-11T06:00:00Z";
+
+  const snapshot = structuredClone(data);
+  const ctx = coverageContext(data.branches, lcMonth, data.queried_at);
+  const cutoff = commercialCutoffDate(data.rows, lcMonth, ctx);
+
+  assert.equal(cutoff, lcDate(10));
+
+  const p = lcProjection(data, cutoff);
+  assert.equal(p.countedPairs, 9);
+  assert.equal(p.expectedPairs, 11);
+  assert.equal(p.cutoffDay, 10);
+  assert.equal(p.projectedNet, null);
+
+  const goal = commercialGoalMetrics(data.rows, data.targets, ctx);
+  assert.equal(goal.fullNet, 90000n);
+  assert.equal(goal.target, 2000000n);
+  assert.equal(goal.remaining, 1910000n);
+  assert.equal(commercialMetrics(data.rows, data.targets).sales.knownNet, 100000n);
+
+  const scoped = lcProjection(data, cutoff, lcA);
+  assert.equal(scoped.cutoffDay, 10);
+  assert.equal(scoped.projectedNet, 248000n);
+
+  const leon = commercialGoalMetrics(
+    data.rows.filter(r => r.branch_id === lcB),
+    data.targets.filter(t => t.branch_id === lcB),
+    ctx,
+  );
+
+  assert.equal(leon.fullNet, 10000n);
+  assert.equal(leon.target, 1000000n);
+  assert.equal(leon.remaining, 990000n);
+
+  assert.deepEqual(data, snapshot);
 });

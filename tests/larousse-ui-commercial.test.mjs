@@ -15,9 +15,10 @@ test("BI-01 shows conversion and pieces/ticket from the audited same-population 
 
 test("BI-02 queries the unfiltered month to preserve the GLOBAL cutoff with a selected branch", () => {
   assert.ok(src.includes('branch ? read("").catch(() => null)'));
-  assert.ok(src.includes("(branch ? global?.rows : selected.rows) || []"));
+  assert.ok(src.includes("const globalData = branch ? global : selected;"));
+  assert.match(src, /setGlobalCutoff\(commercialCutoffDate\(\s*globalData\?\.rows \|\| \[\], month,\s*coverageContext\(globalData\?\.branches, month, globalData\?\.queried_at\),\s*\)\)/);
   assert.ok(src.includes("setGlobalCutoff(commercialCutoffDate("));
-  assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff)"));
+  assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage)"));
   assert.ok(!src.includes("setGlobalCutoff(commercialCutoffDate(selected.rows"));
 });
 
@@ -25,7 +26,7 @@ test("BI-02 labels projected close, observed rhythm, global cutoff and keeps his
   for (const label of ["Proyección de cierre", "Ritmo diario de venta", "Corte global"])
     assert.ok(src.includes(label), "Missing label: " + label);
   assert.ok(src.includes("<History data={data}"));
-  assert.ok(src.includes('version: "2"'));
+  assert.ok(src.includes('version: "3"'));
 });
 
 
@@ -84,8 +85,8 @@ test("ranking compares fractions exactly and breaks ties deterministically by br
 });
 
 test("forecast summarizes missing branch-day cuts in legible concise language", () => {
-  assert.match(src, /const missingCuts = forecast\.expectedPairs === null \? null :/);
-  assert.match(src, /Math\.max\(0, forecast\.expectedPairs - forecast\.countedPairs\)/);
+  assert.match(src, /const missingCuts = forecast\.knownMissingPairs;/);
+  assert.match(src, /forecast\.countedPairs\}\/\{forecast\.expectedPairs\}/);
   assert.match(src, /missingCuts === 1 \? "corte faltante" : "cortes faltantes"/);
   assert.doesNotMatch(src, /Cobertura de fechas parcial:/);
   assert.match(src, /lr7-forecast-warning\{display:block;font-size:12px/);
@@ -94,7 +95,7 @@ test("forecast summarizes missing branch-day cuts in legible concise language", 
 
 test("Branch performance renders missing cuts (0 green, 1+ red) in desktop and mobile", () => {
   assert.match(src, /function branchMissingCuts\(projection\)/);
-  assert.match(src, /Math\.max\(0, projection\.cutoffDay - projection\.countedPairs\)/);
+  assert.match(src, /projection\.knownMissingPairs/);
   assert.match(src, /<th>Cortes faltantes<\/th>/);
   assert.match(src, /<dt>Cortes faltantes<\/dt>/);
   assert.equal(src.split("<MissingCuts projection={b.projection} />").length - 1, 2);
@@ -130,4 +131,13 @@ test("Missing cuts are 1 for 15/16, 0 for 16/16, and unavailable without a globa
   const noCutoff = commercialProjection(fifteen, target, "2026-11", null);
   assert.equal(noCutoff.cutoffDay, null);
   assert.equal(missing(noCutoff), null);
+});
+
+
+test("F02: reported-sales completeness notice does not contradict goal progress", () => {
+  const source = src;
+  assert.ok(source.includes('rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
+  assert.ok(!source.includes("Venta mensual incompleta: no se calcula el avance"));
+  assert.ok(source.includes("<GoalProgress metrics={goal} />"));
+  assert.ok(source.includes("Sin datos suficientes para calcular el avance"));
 });

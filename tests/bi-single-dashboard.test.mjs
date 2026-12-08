@@ -43,7 +43,7 @@ test("brand copy and authentication remain available", () => {
 });
 
 test("finance-related commercial indicators remain present and Pacas stays in repository for later", () => {
-  assert.match(dashboard, /commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff\)/);
+  assert.match(dashboard, /commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff, coverage\)/);
   assert.match(dashboard, /label="Conversión"/);
   assert.match(dashboard, /label="Piezas por ticket"/);
   const pacas = read("components/PacasDashboard.js");

@@ -3,12 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { money, summarize } from "../lib/larousse.mjs";
 import { reviewCutCounts } from "../lib/larousse-review.mjs";
 import { dailyCommercialMetrics } from "../lib/larousse-daily.mjs";
-import { datesForTimeline, branchDailyMetrics } from "../lib/larousse-branch-series.mjs";
+import {
+  branchDailyMetrics, coverageTimeline, withDailyCoverage,
+} from "../lib/larousse-branch-series.mjs";
+import {
+  coverageContext, mergeCoverageCatalogs,
+} from "../lib/larousse-coverage.mjs";
 import { salesParticipation } from "../lib/larousse-visualizations.mjs";
 import { projectedPerformanceTier, compareProjectedCompliance } from "../lib/larousse-performance.mjs";
 import { comparisonWindows, periodComparison } from "../lib/larousse-comparison.mjs";
 import {
   commercialMetrics,
+  commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
   formatHundredths,
@@ -68,8 +74,7 @@ function GoalProgress({ metrics }) {
   );
 }
 function Forecast({ forecast }) {
-  const missingCuts = forecast.expectedPairs === null ? null :
-    Math.max(0, forecast.expectedPairs - forecast.countedPairs);
+  const missingCuts = forecast.knownMissingPairs;
   const date = (value) => value ? new Intl.DateTimeFormat("es-MX", {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
   }).format(new Date(value + "T00:00:00Z")) : "No disponible";
@@ -82,9 +87,20 @@ function Forecast({ forecast }) {
           <div><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
           <div><span>Corte global</span><b>{date(forecast.globalDate)}</b></div>
         </div>
-        {forecast.projectedNet !== null && missingCuts > 0 && (
+        {forecast.expectedPairs !== null && (
+          <small className="lr7-forecast-warning">
+            Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} cortes exigibles.
+          </small>
+        )}
+        {forecast.unknownIds?.length > 0 && (
+          <small className="lr7-forecast-warning">
+            Cobertura no verificable en {forecast.unknownIds.length} sucursales.
+          </small>
+        )}
+        {missingCuts > 0 && (
             <small className="lr7-forecast-warning">
-              {missingCuts} {missingCuts === 1 ? "corte faltante" : "cortes faltantes"}.
+              {missingCuts} {missingCuts === 1 ? "corte faltante" : "cortes faltantes"}
+              {forecast.unknownIds?.length > 0 ? " comprobados" : ""}.
             </small>
           )}
         {forecast.scopedDate !== null && forecast.globalDate !== null &&
@@ -95,7 +111,7 @@ function Forecast({ forecast }) {
           )}
         {forecast.projectedNet === null && (
           <small className="lr7-forecast-warning">
-            Sin proyección comparable o sin fecha global verificada.
+            {forecast.projectionReason || "Sin proyección comparable o sin fecha global verificada."}
           </small>
         )}
       </div>
@@ -173,7 +189,10 @@ function dailyCoverageText(day, indicator, branches) {
   if (!coverage) return "";
   const names = new Map(branches.map((branch) => [branch.id, branch.name]));
   const list = (ids) => ids.map((id) => names.get(id) || id).join(", ");
-  const parts = ["Cobertura: " + coverage.known + "/" + coverage.expected + " sucursales",
+  if(day.cuts.closed===false)return "Día operativo aún no cerrado.";
+  const unknown=day.cuts.unknownIds?.length||0;
+  const parts = ["Cobertura: " + coverage.known + "/" + coverage.expected + " sucursales verificables",
+    ...(unknown?["Vigencia no verificable: "+list(day.cuts.unknownIds)]:[]),
     "Cortes existentes: " + day.cuts.presentIds.length + "/" + day.cuts.expected,
     "Estado: " + (day[indicator] === null ? "Sin valor utilizable" :
       coverage.complete ? "Cobertura completa" : "Consolidado parcial")];
@@ -196,6 +215,14 @@ function DailyCoverage({ day, indicator, branches }) {
   const expected = day.cuts.expected;
   const pending = day.cuts.pendingIds.length;
   const missing = day.cuts.missingIds.length;
+  if(day.cuts.closed===false)
+    return <p className="lr19-coverage">Día operativo aún no cerrado.</p>;
+  if(day.cuts.unknownIds?.length)
+    return <p className="lr19-coverage"
+      title={dailyCoverageText(day,indicator,branches)}>
+      Cobertura no verificable en {day.cuts.unknownIds.length} sucursales.
+      {missing>0 && <> Cortes faltantes comprobados: {missing}.</>}
+    </p>;
   return <p className="lr19-coverage lr20-summary" aria-live="polite"
     title={dailyCoverageText(day, indicator, branches)}>
     <span className="lr20-summary-item"><strong>{present}/{expected}</strong> cortes</span>
@@ -790,7 +817,7 @@ function ConversionFootfallChart({ days, selectedDate, setSelectedDate, branches
   );
 }
 
-function Daily({ rows, branches, initialBranch }) {
+function Daily({ rows, branches, initialBranch, coverage }) {
   const [selectedDate, setSelectedDate] = useState(null);
   const [mainIndicator, setMainIndicator] = useState("net");
   const [additionalIndicators, setAdditionalIndicators] = useState([]);
@@ -821,8 +848,11 @@ function Daily({ rows, branches, initialBranch }) {
     };
   }, [branchPickerOpen]);
   const selectedIds = branches.map((item) => item.id).filter((id) => selectedBranches.includes(id));
-  const calendarDates = datesForTimeline(rows);
-  const series = branchDailyMetrics(rows, calendarDates, selectedIds, branchMode);
+  const calendarDates = coverageTimeline(rows,coverage);
+  const series = withDailyCoverage(
+    branchDailyMetrics(rows, calendarDates, selectedIds, branchMode),
+    rows,coverage,
+  );
   const scopedRows = rows.filter((row) => selectedIds.includes(row.branch_id));
   const chooseMainIndicator = (key) => {
     if (!DAILY_OPTIONS.some((option) => option.key === key)) return;
@@ -981,7 +1011,10 @@ function Daily({ rows, branches, initialBranch }) {
         <div className="lr17-daily-paired" aria-label="Participación y tráfico de las sucursales seleccionadas">
           <SalesByBranchChart rows={scopedRows} branches={branches} selectedIds={selectedIds} />
           <ConversionFootfallChart branches={branches}
-            days={branchDailyMetrics(rows, calendarDates, selectedIds, "consolidated")[0]?.days || []}
+            days={withDailyCoverage(
+              branchDailyMetrics(rows, calendarDates, selectedIds, "consolidated"),
+              rows,coverage
+            )[0]?.days || []}
             selectedDate={selectedDate} setSelectedDate={setSelectedDate} />
         </div>
       )}
@@ -1041,10 +1074,10 @@ function CommercialComparison({ comparison, windows, loading, error, mode, onMod
         <>
           <div className="lr10-comparison-coverage">
             <span>Período actual: <b>{formatPeriod(windows.current)}</b>
-              {" "}({comparison.current.observedPairs}/{comparison.current.expectedPairs} sucursal-días)
+              {" "}({comparison.current.observedPairs}/{comparison.current.expectedPairs ?? "No disponible"} sucursal-días)
             </span>
             <span>Anterior: <b>{formatPeriod(windows.previous)}</b>
-              {" "}({comparison.previous.observedPairs}/{comparison.previous.expectedPairs} sucursal-días)
+              {" "}({comparison.previous.observedPairs}/{comparison.previous.expectedPairs ?? "No disponible"} sucursal-días)
             </span>
           </div>
           {(!comparison.current.complete || !comparison.previous.complete) && (
@@ -1079,8 +1112,8 @@ function CommercialComparison({ comparison, windows, loading, error, mode, onMod
 }
 
 function branchMissingCuts(projection) {
-  return projection.cutoffDay === null ? null :
-    Math.max(0, projection.cutoffDay - projection.countedPairs);
+  return projection.expectedPairs === null
+    ? null : projection.knownMissingPairs;
 }
 function MissingCuts({ projection }) {
   const missing = branchMissingCuts(projection);
@@ -1102,7 +1135,10 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
       return {
         ...b,
         m: commercialMetrics(scopedRows, scopedTargets),
-        projection: commercialProjection(scopedRows, scopedTargets, month, globalCutoff),
+        goal: commercialGoalMetrics(scopedRows, scopedTargets,
+          coverageContext(data.branches,month,data.queried_at)),
+        projection: commercialProjection(scopedRows, scopedTargets, month, globalCutoff,
+          coverageContext(data.branches,month,data.queried_at)),
       };
     })
     .sort(compareProjectedCompliance);
@@ -1141,16 +1177,16 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
                     : "No disponible"}
                   {!b.m.complete && <small> Parcial</small>}
                 </td>
-                <td>{money(b.projection.projectedNet)}</td>
+                <td title={b.projection.projectionReason || undefined}>{money(b.projection.projectedNet)}</td>
                 <td>{percent(b.projection.projectedNet, b.m.target)}</td>
                 <td>{money(b.m.target)}</td>
                 <td><div className="lr4-mini-progress">
-                  <div className={"lr4-track" + (visualProgress(b.m.fullNet, b.m.target) === null ? " lr4-track-empty" : "")}>
-                    {visualProgress(b.m.fullNet, b.m.target) !== null && <span style={{ width: visualProgress(b.m.fullNet, b.m.target) + "%" }} />}
+                  <div className={"lr4-track" + (visualProgress(b.goal.fullNet, b.goal.target) === null ? " lr4-track-empty" : "")}>
+                    {visualProgress(b.goal.fullNet, b.goal.target) !== null && <span style={{ width: visualProgress(b.goal.fullNet, b.goal.target) + "%" }} />}
                   </div>
-                  <strong>{percent(b.m.fullNet, b.m.target)}</strong>
+                  <strong>{percent(b.goal.fullNet, b.goal.target)}</strong>
                 </div></td>
-                <td>{money(b.m.remaining)}</td>
+                <td>{money(b.goal.remaining)}</td>
                 <td>
                   {percent(
                     overall.complete ? b.m.fullNet : null,
@@ -1177,14 +1213,15 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
                 <span className="lr16-ranking-mobile-key">
                   <strong>{percent(b.projection.projectedNet, b.m.target)}</strong>
                   <small>Proyección: {money(b.projection.projectedNet)}</small>
+                  {b.projection.projectionReason && <small>{b.projection.projectionReason}</small>}
                   <small>Meta: {money(b.m.target)}</small>
                 </span>
                 <span className="lr16-ranking-mobile-arrow" aria-hidden="true">⌄</span>
               </summary>
               <dl className="lr16-ranking-mobile-extra">
                 <div><dt>Venta neta</dt><dd>{b.m.sales.known ? money(b.m.sales.knownNet) : "No disponible"}</dd></div>
-                <div><dt>Avance actual</dt><dd>{percent(b.m.fullNet, b.m.target)}</dd></div>
-                <div><dt>Faltante</dt><dd>{money(b.m.remaining)}</dd></div>
+                <div><dt>Avance actual</dt><dd>{percent(b.goal.fullNet, b.goal.target)}</dd></div>
+                <div><dt>Faltante</dt><dd>{money(b.goal.remaining)}</dd></div>
                 <div><dt>Participación</dt><dd>{percent(overall.complete ? b.m.fullNet : null, overall.fullNet)}</dd></div>
                 <div><dt>Cortes faltantes</dt><dd><MissingCuts projection={b.projection} /></dd></div>
                 <div><dt>Tickets</dt><dd>{number(b.m.tickets.value)}</dd></div>
@@ -1276,7 +1313,7 @@ export default function LaRousseDashboard() {
         "/api/larousse?" +
           new URLSearchParams({
             month,
-            version: "2",
+            version: "3",
             ...(scope ? { branch: scope } : {}),
           }),
         { signal: controller.signal, cache: "no-store" },
@@ -1293,10 +1330,15 @@ export default function LaRousseDashboard() {
       .then(([selected, global]) => {
         if (!controller.signal.aborted) {
           setData(selected);
-          setCatalog(selected.branches);
+          setCatalog(branch
+            ? global?.branches || selected.branches.map(b=>
+                b.id===branch?b:{id:b.id,name:b.name,coverage_status:"UNAVAILABLE"})
+            : selected.branches);
           setChartRows(branch ? (global?.rows || selected.rows) : selected.rows);
+          const globalData = branch ? global : selected;
           setGlobalCutoff(commercialCutoffDate(
-            (branch ? global?.rows : selected.rows) || [], month,
+            globalData?.rows || [], month,
+            coverageContext(globalData?.branches, month, globalData?.queried_at),
           ));
         }
       })
@@ -1308,7 +1350,8 @@ export default function LaRousseDashboard() {
       });
     return () => controller.abort();
   }, [month, branch, reload]);
-  const windows = comparisonWindows(month, globalCutoff, comparisonMode);
+  const coverage=coverageContext(data?.branches,month,data?.queried_at);
+  const windows = comparisonWindows(month, coverage.through, comparisonMode);
   // Fetch only additional month(s) needed for a meaningful week/month comparison.
   // A separate effect keeps the existing month dashboard usable on comparison errors.
   useEffect(() => {
@@ -1319,21 +1362,24 @@ export default function LaRousseDashboard() {
     if (comparisonMode === "none" || !data || !windows) return () => controller.abort();
     const missingMonths = windows.months.filter((item) => item !== month);
     if (!missingMonths.length) {
-      setComparisonExtra({ month, branch, mode: comparisonMode, cutoff: globalCutoff, rows: data.rows });
+      setComparisonExtra({ month, branch, mode: comparisonMode, cutoff: coverage.through, rows: data.rows, branches:data.branches });
       return () => controller.abort();
     }
     setComparisonLoading(true);
     Promise.all(missingMonths.map(async (item) => {
       const response = await fetch("/api/larousse?" + new URLSearchParams({
-        month: item, version: "2", ...(branch ? { branch } : {}),
+        month: item, version: "3", ...(branch ? { branch } : {}),
       }), { signal: controller.signal, cache: "no-store" });
       if (!response.ok) throw Error("No fue posible consultar el período anterior de Finance.");
-      return (await response.json()).rows;
+      return response.json();
     })).then((batches) => {
       if (!controller.signal.aborted) {
         setComparisonExtra({
-          month, branch, mode: comparisonMode, cutoff: globalCutoff,
-          rows: [...data.rows, ...batches.flat()],
+          month, branch, mode: comparisonMode, cutoff: coverage.through,
+          rows: [...data.rows, ...batches.flatMap(b=>b.rows)],
+          branches:mergeCoverageCatalogs([
+            data.branches,...batches.map(b=>b.branches),
+          ]),
         });
       }
     }).catch((reason) => {
@@ -1342,16 +1388,18 @@ export default function LaRousseDashboard() {
       if (!controller.signal.aborted) setComparisonLoading(false);
     });
     return () => controller.abort();
-  }, [data, month, branch, globalCutoff, comparisonMode, reload]);
+  }, [data, month, branch, coverage.through, comparisonMode, reload]);
   const rows = data?.rows || [],
     m = commercialMetrics(rows, data?.targets || []),
-    forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff);
+    goal = commercialGoalMetrics(rows, data?.targets || [], coverage),
+    forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage);
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
-    comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === globalCutoff;
+    comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === coverage.through;
   const comparison = currentComparison && windows ?
     periodComparison(comparisonExtra.rows, windows,
-      branch ? [branch] : (data?.targets || []).map((target) => target.branch_id)) : null;
+      branch ? [branch] : (data?.targets || []).map((target) => target.branch_id),
+      coverageContext(comparisonExtra.branches,month,data.queried_at)) : null;
   return (
     <div className="lr2 lr3 lr4 lr7 lr8">
       <style>{styles}</style>
@@ -1402,14 +1450,14 @@ export default function LaRousseDashboard() {
       ) : (
         data && (
           <>
-            {rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual incompleta: no se calcula el avance hasta tener datos comparables de todas las sucursales.</p>}
+            {rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
             <section className="lr4-lead" aria-label="Indicadores principales">
               <Card hero label="Venta neta"
                 value={m.sales.known ? money(m.sales.knownNet) : "No disponible"}
                 note={!m.complete && rows.length ? "Subtotal disponible · excluye históricos" : null} />
               <Card label="Meta mensual" value={money(m.target)}
                 note={m.targetKnown < data.targets.length ? "Faltan metas por configurar" : null} />
-              <GoalProgress metrics={m} />
+              <GoalProgress metrics={goal} />
               <Forecast forecast={forecast} />
             </section>
             <section className="lr4-activity" aria-label="Indicadores de tienda">
@@ -1427,14 +1475,15 @@ export default function LaRousseDashboard() {
                 Sin cortes para el período y sucursal seleccionados.
               </div>
             )}
-            {!!rows.length && (
+            {!!data.targets.length && (
               <div className="lr16-performance-group" aria-label="Desempeño por sucursal">
                 <Branches data={data} selected={branch} overall={m} month={month} globalCutoff={globalCutoff} />
               </div>
             )}
-            {commercialMetrics(chartRows, []).commercial.length > 0 && (
+            {(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
               <Daily key={month + ":" + branch} rows={chartRows}
-                branches={catalog} initialBranch={branch} />
+                branches={catalog} initialBranch={branch}
+                coverage={coverageContext(catalog,month,data.queried_at)} />
             )}
             <CommercialComparison comparison={comparison} windows={windows}
               loading={comparisonLoading || !currentComparison && !comparisonError && !!windows}
