@@ -54,5 +54,5 @@ test("interactive targets are transparent, accessible, and do not overwrite fina
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(src,/\.sort\(compareProjectedCompliance\)/);
   assert.match(src,/branchDailyMetrics\(rows, calendarDates, selectedIds, branchMode\)/);
-  assert.match(src,/commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff\)/);
+  assert.match(src,/commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff, coverage\)/);
 });

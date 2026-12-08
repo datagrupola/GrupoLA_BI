@@ -17,7 +17,7 @@ test("BI-02 queries the unfiltered month to preserve the GLOBAL cutoff with a se
   assert.ok(src.includes('branch ? read("").catch(() => null)'));
   assert.ok(src.includes("(branch ? global?.rows : selected.rows) || []"));
   assert.ok(src.includes("setGlobalCutoff(commercialCutoffDate("));
-  assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff)"));
+  assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage)"));
   assert.ok(!src.includes("setGlobalCutoff(commercialCutoffDate(selected.rows"));
 });
 
@@ -25,7 +25,7 @@ test("BI-02 labels projected close, observed rhythm, global cutoff and keeps his
   for (const label of ["Proyección de cierre", "Ritmo diario de venta", "Corte global"])
     assert.ok(src.includes(label), "Missing label: " + label);
   assert.ok(src.includes("<History data={data}"));
-  assert.ok(src.includes('version: "2"'));
+  assert.ok(src.includes('version: "3"'));
 });
 
 
@@ -84,8 +84,8 @@ test("ranking compares fractions exactly and breaks ties deterministically by br
 });
 
 test("forecast summarizes missing branch-day cuts in legible concise language", () => {
-  assert.match(src, /const missingCuts = forecast\.expectedPairs === null \? null :/);
-  assert.match(src, /Math\.max\(0, forecast\.expectedPairs - forecast\.countedPairs\)/);
+  assert.match(src, /const missingCuts = forecast\.knownMissingPairs;/);
+  assert.match(src, /forecast\.countedPairs\}\/\{forecast\.expectedPairs\}/);
   assert.match(src, /missingCuts === 1 \? "corte faltante" : "cortes faltantes"/);
   assert.doesNotMatch(src, /Cobertura de fechas parcial:/);
   assert.match(src, /lr7-forecast-warning\{display:block;font-size:12px/);
@@ -94,7 +94,7 @@ test("forecast summarizes missing branch-day cuts in legible concise language", 
 
 test("Branch performance renders missing cuts (0 green, 1+ red) in desktop and mobile", () => {
   assert.match(src, /function branchMissingCuts\(projection\)/);
-  assert.match(src, /Math\.max\(0, projection\.cutoffDay - projection\.countedPairs\)/);
+  assert.match(src, /projection\.knownMissingPairs/);
   assert.match(src, /<th>Cortes faltantes<\/th>/);
   assert.match(src, /<dt>Cortes faltantes<\/dt>/);
   assert.equal(src.split("<MissingCuts projection={b.projection} />").length - 1, 2);

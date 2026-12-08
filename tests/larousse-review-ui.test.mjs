@@ -68,6 +68,6 @@ test("single horizontal stacked bar is linked to the audited commercial populati
   assert.match(css, /\.lr8 \.lr4-lead > article/);
   assert.match(css, /\.lr8-review-approved/);
   assert.match(css, /\.lr8-review-pending/);
-  assert.match(src, /commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff\)/);
+  assert.match(src, /commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff, coverage\)/);
   assert.match(src, /<History data={data} selected={branch} rows={m\.historical} \/>/);
 });
