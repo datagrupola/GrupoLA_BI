@@ -36,10 +36,35 @@ function currentMonth() {
     p.find((x) => x.type === "month").value
   );
 }
+const metricIconPaths = {
+  "Venta neta": "M3 6h18v12H3z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M6 12h.1 M18 12h.1",
+  "Meta mensual": "M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8 M17 4h3v3",
+  "Avance contra meta": "M3 17a9 9 0 1 1 18 0 M12 15l5-5 M5 14l2 1 M12 7v2",
+  "Proyección de cierre": "M3 4v16h18 M6 15l5-5 3 2 6-7 M16 5h4v4",
+  "Ticket promedio": "M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M9 9h6 M9 13h6",
+  "Tickets": "M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z M15 8v2 M15 14v2",
+  "Afluencia": "M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M5 20v-2a7 7 0 0 1 14 0v2 M18 5a3 3 0 0 1 0 6 M20 14l2 3",
+  "Piezas vendidas": "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 4.5l9 5",
+  "Conversión": "M3 4h18l-7 8v6l-4 3v-9z",
+  "Piezas por ticket": "M3 3h11v6 M3 3v15l3-2 3 2 M6 7h5 M6 10h3 M10 13l5-3 6 3v6l-6 3-5-3z M10 13l5 3 6-3 M15 16v6",
+};
+
+function MetricLabel({ children }) {
+  return (
+    <span className="lr2-metric-label lr-commercial-label">
+      <svg aria-hidden="true" focusable="false" data-metric={children} viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d={metricIconPaths[children]} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
 function Card({ label, value, note, hero = false }) {
   return (
     <article className={hero ? "lr2-hero" : "lr2-metric"}>
-      <span className="lr2-metric-label">{label}</span>
+      <MetricLabel>{label}</MetricLabel>
       <strong className="lr2-metric-value">{value}</strong>
       {note && <span className="lr2-metric-foot">{note}</span>}
     </article>
@@ -55,7 +80,7 @@ function GoalProgress({ metrics }) {
   const label = percent(metrics.fullNet, metrics.target);
   return (
     <article className="lr4-goal" aria-label="Avance contra meta">
-      <span className="lr2-metric-label">Avance contra meta</span>
+      <MetricLabel>Avance contra meta</MetricLabel>
       <strong className="lr8-goal-value">{label}</strong>
       <div className="lr8-goal-details">
         <div className={"lr4-track" + (width === null ? " lr4-track-empty" : "")}
@@ -81,7 +106,7 @@ function Forecast({ forecast }) {
   }).format(new Date(value + "T00:00:00Z")) : "No disponible";
   return (
     <article className="lr7-forecast">
-      <span className="lr2-metric-label">Proyección de cierre</span>
+      <MetricLabel>Proyección de cierre</MetricLabel>
       <strong className="lr7-forecast-value">{money(forecast.projectedNet)}</strong>
       <div className="lr8-forecast-support">
         <div className="lr7-forecast-details">

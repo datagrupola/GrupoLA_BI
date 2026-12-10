@@ -268,6 +268,14 @@ button,input,select { font:inherit; }
   align-items:start;
   container-type:inline-size;
 }
+.lr8 .lr-commercial-label {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.lr8 .lr-commercial-label svg { width:15px; height:15px; flex:none; }
+.lr8 .lr-commercial-label svg[data-metric="Venta neta"] { color:#a3cff9; }
+.lr8 .lr-commercial-label svg[data-metric="Meta mensual"] { color:#15803d; }
 .lr8 .lr4-lead > article > .lr2-metric-label {
   align-self:center;
   min-width:0;
