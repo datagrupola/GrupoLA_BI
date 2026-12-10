@@ -136,7 +136,12 @@ test("Missing cuts are 1 for 15/16, 0 for 16/16, and unavailable without a globa
 
 test("F02: reported-sales completeness notice does not contradict goal progress", () => {
   const source = src;
-  assert.ok(source.includes('rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
+  assert.ok(source.includes('(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
+  assert.ok(source.includes("reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast)"));
+  assert.ok(source.includes('reportedIncomplete && <p className="lr3-note">Ranking parcial:'));
+  assert.ok(source.includes("overall={m} reportedIncomplete={reportedIncomplete}"));
+  assert.ok(source.includes("overall.complete ? b.m.fullNet : null"));
+  assert.ok(source.includes('note={!m.complete && rows.length ? "Subtotal disponible'));
   assert.ok(!source.includes("Venta mensual incompleta: no se calcula el avance"));
   assert.ok(source.includes("<GoalProgress metrics={goal} />"));
   assert.ok(source.includes("Sin datos suficientes para calcular el avance"));

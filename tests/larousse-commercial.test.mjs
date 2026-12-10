@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   commercialMetrics,
+  hasIncompleteReportedSales,
   commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
@@ -589,4 +590,70 @@ test("A01: eligible day 10 advances global cutoff and goal without erasing day 9
   assert.equal(leon.remaining, 990000n);
 
   assert.deepEqual(data, snapshot);
+});
+
+
+test("Avisos: solo se excusa una ausencia sin obligaciones cerradas verificadas", () => {
+  const branches = [...Array.from({length:8}, (_, i) => ({
+    id:lcId(i+10), name:"Ficticia "+i, coverage_status:"KNOWN", required_from:null,
+  })), lcBranches[1]];
+  const targets = branches.map(b=>({branch_id:b.id,amount:"10000.00",updated_at:null}));
+  const rows = (days, leon=false) => [
+    ...branches.slice(0,8).flatMap(b=>Array.from({length:days},(_,i)=>lcRow(b.id,i+1))),
+    ...(leon?[lcRow(lcB,10)]:[]),
+  ];
+  const cases = [
+    ["antes", "2026-12-09T18:00:00Z", rows(8), branches, false, 64, 64],
+    ["abierto", "2026-12-10T18:00:00Z", rows(9), branches, false, 72, 72],
+    ["abierto con corte del día", "2026-12-10T18:00:00Z", [...rows(9),lcRow(branches[0].id,10)], branches, false, 72, 72],
+    ["cerrado", "2026-12-11T06:00:00Z", rows(10), branches, true, 80, 81],
+    ["cerrado sin cortes del día", "2026-12-11T06:00:00Z", rows(9), branches, true, 72, 81],
+    ["León válido, falta día 4 en otra sucursal", "2026-12-11T06:00:00Z",
+      rows(10,true).filter(r => r.branch_id !== branches[0].id || r.date !== lcDate(4)), branches, true, 80, 81],
+    ["válido", "2026-12-11T06:00:00Z", rows(10,true), branches, false, 81, 81],
+    ["válido abierto", "2026-12-10T18:00:00Z", rows(9,true), branches, false, 72, 72],
+    ["otra falta", "2026-12-10T18:00:00Z", rows(9).slice(1), branches, true, 71, 72],
+    ["otra sucursal ausente", "2026-12-10T18:00:00Z", rows(9).slice(9), branches, true, 63, 72],
+    ["histórico", "2026-12-10T18:00:00Z", [...rows(9).slice(1),
+      {...rows(9)[0],historical:true,source_kind:"APPSHEET",state:"HISTORICO_SIN_REVISAR",net_sales:null}], branches, true, 71, 72],
+    ["neto no comparable", "2026-12-10T18:00:00Z", [{...rows(9)[0],net_sales:null},...rows(9).slice(1)], branches, true, 72, 72],
+    ["vigencia desconocida", "2026-12-10T18:00:00Z", rows(9),
+      [...branches.slice(0,8),{id:lcB,name:"B",coverage_status:"UNAVAILABLE"}], true,72,null],
+  ];
+  for (const [label, queriedAt, data, catalog, warn, observed, expected] of cases) {
+    const ctx = coverageContext(catalog, lcMonth, queriedAt);
+    const metrics = commercialMetrics(data, targets);
+    const goal = commercialGoalMetrics(data, targets, ctx);
+    const cutoff = commercialCutoffDate(data, lcMonth, ctx);
+    const projection = commercialProjection(data, targets, lcMonth, cutoff, ctx);
+    const snapshot = structuredClone({data, targets, ctx, metrics, goal, projection});
+    assert.equal(hasIncompleteReportedSales(data, targets, ctx, metrics), warn, label);
+    assert.equal(projection.countedPairs, observed, label);
+    assert.equal(projection.expectedPairs, expected, label);
+    assert.deepEqual({data, targets, ctx, metrics, goal, projection}, snapshot, label);
+    assert.deepEqual(commercialMetrics(data, targets), metrics, label);
+    assert.deepEqual(commercialGoalMetrics(data, targets, ctx), goal, label);
+    assert.deepEqual(commercialProjection(data, targets, lcMonth, cutoff, ctx), projection, label);
+    if (label === "León válido, falta día 4 en otra sucursal") {
+      assert.equal(metrics.complete, true);
+      const scoped = data.filter(r => r.branch_id === branches[0].id);
+      assert.equal(hasIncompleteReportedSales(scoped, targets.slice(0,1), ctx), true);
+      assert.equal(hasIncompleteReportedSales(data.filter(r => r.branch_id === lcB), targets.slice(-1), ctx), false);
+    }
+    if (label === "abierto") {
+      assert.equal(ctx.through, lcDate(9));
+      assert.equal(metrics.complete, false);
+      assert.equal(metrics.fullNet, null);
+      assert.equal(metrics.sales.knownNet, 720000n);
+      assert.equal(goal.fullNet, 720000n);
+      assert.equal(projection.cutoffDay, 9);
+      assert.equal(projection.projectedNet, 2480000n);
+      assert.equal(hasIncompleteReportedSales(data.slice(0,9), targets.slice(0,1), ctx), false);
+      assert.equal(hasIncompleteReportedSales([], targets.slice(-1), ctx), false);
+    }
+    if (label === "abierto con corte del día") assert.equal(projection.cutoffDay, 10);
+    if (label === "cerrado sin cortes del día") assert.equal(projection.cutoffDay, 9);
+    if (label === "cerrado") assert.equal(hasIncompleteReportedSales([], targets.slice(-1), ctx), true);
+    if (label === "vigencia desconocida") assert.equal(hasIncompleteReportedSales([], targets.slice(-1), ctx), true);
+  }
 });
