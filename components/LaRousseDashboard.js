@@ -14,6 +14,7 @@ import { projectedPerformanceTier, compareProjectedCompliance } from "../lib/lar
 import { comparisonWindows, periodComparison } from "../lib/larousse-comparison.mjs";
 import {
   commercialMetrics,
+  hasIncompleteReportedSales,
   commercialGoalMetrics,
   commercialCutoffDate,
   commercialProjection,
@@ -1126,7 +1127,7 @@ function MissingCuts({ projection }) {
     </span>
   );
 }
-function Branches({ data, selected, overall, month, globalCutoff }) {
+function Branches({ data, selected, overall, reportedIncomplete, month, globalCutoff }) {
   const groups = data.branches
     .filter((b) => !selected || b.id === selected)
     .map((b) => {
@@ -1145,7 +1146,7 @@ function Branches({ data, selected, overall, month, globalCutoff }) {
   return (
     <section className="lr2-panel lr15-branch-performance">
       <h2>Desempeño por sucursal</h2>
-      {!overall.complete && <p className="lr3-note">Ranking parcial: hay registros sin venta neta comparable.</p>}
+      {reportedIncomplete && <p className="lr3-note">Ranking parcial: hay registros sin venta neta comparable.</p>}
       <div className="lr2-table-scroll lr16-ranking-desktop">
         <table>
           <thead>
@@ -1392,7 +1393,8 @@ export default function LaRousseDashboard() {
   const rows = data?.rows || [],
     m = commercialMetrics(rows, data?.targets || []),
     goal = commercialGoalMetrics(rows, data?.targets || [], coverage),
-    forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage);
+    forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage),
+    reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast);
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
     comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === coverage.through;
@@ -1450,7 +1452,7 @@ export default function LaRousseDashboard() {
       ) : (
         data && (
           <>
-            {rows.length > 0 && !m.complete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
+            {(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
             <section className="lr4-lead" aria-label="Indicadores principales">
               <Card hero label="Venta neta"
                 value={m.sales.known ? money(m.sales.knownNet) : "No disponible"}
@@ -1477,7 +1479,7 @@ export default function LaRousseDashboard() {
             )}
             {!!data.targets.length && (
               <div className="lr16-performance-group" aria-label="Desempeño por sucursal">
-                <Branches data={data} selected={branch} overall={m} month={month} globalCutoff={globalCutoff} />
+                <Branches data={data} selected={branch} overall={m} reportedIncomplete={reportedIncomplete} month={month} globalCutoff={globalCutoff} />
               </div>
             )}
             {(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
