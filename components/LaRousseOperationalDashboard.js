@@ -36,14 +36,20 @@ const formatRate = (rate) => rate === null ? "No disponible" : rate.toLocaleStri
   minimumFractionDigits: 1, maximumFractionDigits: 1,
 }) + "%";
 
-function Kpi({ label, value, caption, variant = "neutral", kicker, children }) {
+function Kpi({ label, value, caption, variant = "neutral", kicker, icon }) {
   return (
     <article className={`opx-kpi opx-kpi--${variant}`}>
-      {kicker && <span className="opx-kpi-kicker">{kicker}</span>}
+      <div className="opx-kpi-top">
+        <span className="opx-kpi-kicker">{kicker}</span>
+        <span className="opx-kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            {icon}
+          </svg>
+        </span>
+      </div>
       <h3>{label}</h3>
       <div className="opx-kpi-value">{value}</div>
       <p>{caption}</p>
-      {children}
     </article>
   );
 }
@@ -102,7 +108,7 @@ function IncidentBreakdown({ rows }) {
   const max = Math.max(1, ...sorted.map(([, count]) => count));
   return (
     <section className="opx-panel" aria-label="Incidencias por tipo">
-      <div className="opx-panel-heading"><div><h3>Incidencias por tipo</h3><p>Composición completa del total C1, incluidas apertura y cierre.</p></div></div>
+      <div className="opx-panel-heading"><div><h3>Incidencias por tipo</h3><p>Incluye incidencias de apertura, cierre y actividades.</p></div></div>
       {sorted.length ? <div className="opx-types">
         {sorted.map(([type, count]) => <div className="opx-type" key={type}>
           <div className="opx-type-head"><span>{INCIDENT_NAMES[type] || type.replaceAll("_", " ")}</span><b>{formatNumber(count)} <small>({Math.round(count / total * 100)}%)</small></b></div>
@@ -134,22 +140,22 @@ function BranchRanking({ data, selection }) {
         <div><h3>Desempeño por sucursal</h3><p>Volumen de incidencias y tareas vencidas; no es una tasa de cumplimiento.</p></div>
         <label className="opx-order">Ordenar por
           <select value={order} onChange={(event) => setOrder(event.target.value)} aria-label="Orden de sucursales">
-            <option value="incidents">Incidencias C1</option><option value="tasks">Tareas vencidas</option>
+            <option value="incidents">Incidencias de Ritmo Diario</option><option value="tasks">Tareas vencidas</option>
           </select>
         </label>
       </div>
       {most && order === "incidents" && <div className="opx-compare-pair">
-        <div><span>Mayor volumen C1</span><strong>{most.name}</strong><b>{formatNumber(most.incidents)}</b></div>
-        <div><span>Menor volumen C1</span><strong>{least.name}</strong><b>{formatNumber(least.incidents)}</b></div>
+        <div><span>Más incidencias de Ritmo Diario</span><strong>{most.name}</strong><b>{formatNumber(most.incidents)}</b></div>
+        <div><span>Menos incidencias de Ritmo Diario</span><strong>{least.name}</strong><b>{formatNumber(least.incidents)}</b></div>
       </div>}
       <div className="opx-table-scroll"><table className="opx-table">
-        <thead><tr><th scope="col">Sucursal</th><th scope="col">Incidencias C1</th><th scope="col">Tareas vencidas</th><th scope="col">Ciclos vencidos</th><th scope="col">Ciclos a tiempo</th><th scope="col">Seguimiento</th></tr></thead>
+        <thead><tr><th scope="col">Sucursal</th><th scope="col">Incidencias de Ritmo Diario</th><th scope="col">Tareas vencidas</th><th scope="col">Ciclos vencidos</th><th scope="col">Ciclos a tiempo</th><th scope="col">Seguimiento</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>
           <th scope="row">{row.name}</th><td>{formatNumber(row.incidents)}</td><td>{formatNumber(row.missedTasks)}</td>
           <td>{formatNumber(row.missedCycles)}</td><td>{formatNumber(row.onTime)}</td>
           <td><span className="opx-tags">
-            {row.incidents >= 10 && <span className="opx-tag opx-tag--watch">C1 ≥ {row.incidents >= 20 ? 20 : row.incidents >= 15 ? 15 : 10}</span>}
-            {row.missedTasks >= 1 && <span className="opx-tag opx-tag--watch">C2 ≥ {row.missedTasks >= 2 ? 2 : 1}</span>}
+            {row.incidents >= 10 && <span className="opx-tag opx-tag--watch">Ritmo Diario ≥ {row.incidents >= 20 ? 20 : row.incidents >= 15 ? 15 : 10}</span>}
+            {row.missedTasks >= 1 && <span className="opx-tag opx-tag--watch">Tareas ad hoc ≥ {row.missedTasks >= 2 ? 2 : 1}</span>}
             {row.incidents < 10 && row.missedTasks === 0 && <span className="opx-tag">Sin umbral</span>}
           </span></td>
         </tr>)}</tbody>
@@ -213,7 +219,7 @@ export default function LaRousseOperationalDashboard() {
     <div className="lr2 op-dashboard opx-dashboard">
       <header className="opx-header">
         <div className="opx-title"><span className="opx-eyebrow">LA ROUSSE · INTELIGENCIA OPERATIVA</span>
-          <h1>Resumen ejecutivo</h1><p>Ritmo Diario y tareas ad hoc · Información mensual desde La Rousse Ops</p>
+          <h1>Resumen mensual</h1><p>Ritmo Diario y Tareas ad hoc · La Rousse Ops</p>
         </div>
         <div className="opx-controls">
           <label>Mes <input aria-label="Mes operativo" type="month" value={month} onChange={(event) => {
@@ -234,18 +240,19 @@ export default function LaRousseOperationalDashboard() {
             <strong>{branchTitle}</strong><span> · {month === currentMonth() ? "Mes en curso" : "Mes cerrado"}</span>
           </div><span>Actualizado: {new Date(data.queried_at).toLocaleString("es-MX", { timeZone: "America/Mexico_City" })}</span></div>
           <section className="opx-section" aria-labelledby="opx-summary-title">
-            <div className="opx-section-title"><div><span>01 · PANORAMA GENERAL</span><h2 id="opx-summary-title">Indicadores que requieren atención</h2></div><p>Lectura mensual · sin comparativo de periodos personalizados</p></div>
+            <div className="opx-section-title"><div><span>01 · RESUMEN</span><h2 id="opx-summary-title">El mes en cifras</h2></div></div>
             <div className="opx-hero-grid" aria-label="Indicadores ejecutivos">
               <Kpi label="Incidencias · Ritmo Diario" value={formatNumber(metrics.incidents)}
-                caption="Total de incidencias C1; incluye apertura, cierre y actividades." kicker="CARRIL 1" variant="primary" />
+                caption="Incluye apertura, cierre y actividades." kicker="Ritmo Diario" variant="primary"
+                icon={<path d="M3 12h4l3-7 4 14 3-7h4" />} />
               <Kpi label="Tareas vencidas · Ad hoc" value={formatNumber(metrics.missedTasks)}
                 caption={noEvaluableDeadlines ? "No hubo ciclos con plazo evaluable: cero no equivale a cumplimiento." : "Tareas distintas con vencimiento histórico."}
-                kicker="CARRIL 2" variant={metrics.missedTasks ? "alert" : "neutral"} />
+                kicker="Tareas ad hoc" variant={metrics.missedTasks ? "alert" : "neutral"}
+                icon={<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16m-8 3v2m0 2h.01" /></>} />
               <Kpi label="Puntualidad · Ad hoc" value={formatRate(metrics.onTimeRate)}
                 caption={includesUnknown ? "Existen ciclos sin calificación: porcentaje no verificable." : noEvaluableDeadlines ? "Sin ciclos evaluables en el mes." : "Entregas a tiempo entre ciclos evaluados."}
-                kicker="CALIDAD DE ENTREGA" variant="neutral" />
-              <Kpi label="Ciclos vencidos" value={formatNumber(metrics.missedCycles)}
-                caption="Una misma tarea puede registrar varios ciclos." kicker="HISTÓRICO" variant="neutral" />
+                kicker="Tareas ad hoc" variant="neutral"
+                icon={<><circle cx="12" cy="12" r="8.5" /><path d="M12 8v4l3 1.7" /></>} />
             </div>
             <div className="opx-flow-strip" aria-label="Flujo de tareas ad hoc">
               <div><span>Asignadas</span><strong>{formatNumber(metrics.assigned)}</strong></div>
@@ -255,9 +262,9 @@ export default function LaRousseOperationalDashboard() {
             </div>
           </section>
           <section className="opx-section" aria-labelledby="opx-trend-title">
-            <div className="opx-section-title"><div><span>02 · EVOLUCIÓN</span><h2 id="opx-trend-title">¿Cuándo ocurrieron las incidencias?</h2></div></div>
+            <div className="opx-section-title"><div><span>02 · EVOLUCIÓN</span><h2 id="opx-trend-title">Evolución diaria</h2></div></div>
             <div className="opx-two-col">
-              <Trend title="Incidencias de Ritmo Diario" description="Por FechaOperativa; incluye los faltantes persistidos."
+              <Trend title="Incidencias de Ritmo Diario" description="Por fecha operativa; incluye los faltantes registrados."
                 values={incidentsByDay} dates={dates} selected={focus} onSelect={setHoveredDate}
                 color="#bc4958" total={metrics.incidents} />
               <Trend title="Tareas vencidas por día" description="Tareas distintas según fecha límite en México."
@@ -266,23 +273,27 @@ export default function LaRousseOperationalDashboard() {
             </div>
           </section>
           <section className="opx-section" aria-labelledby="opx-diagnostic-title">
-            <div className="opx-section-title"><div><span>03 · DIAGNÓSTICO</span><h2 id="opx-diagnostic-title">¿Qué está provocando las incidencias?</h2></div></div>
+            <div className="opx-section-title"><div><span>03 · DIAGNÓSTICO</span><h2 id="opx-diagnostic-title">Desglose del mes</h2></div></div>
             <div className="opx-detail-layout">
               <IncidentBreakdown rows={scoped.incident_daily} />
               <aside className="opx-panel opx-reading" aria-label="Cómo interpretar el resumen">
-                <h3>Lectura para Dirección</h3>
-                <p><strong>Ritmo Diario:</strong> el total incluye todas las incidencias C1. Las actividades no registradas y fuera de tiempo son solo una parte de ese total.</p>
-                <p><strong>Ad hoc:</strong> una tarea vencida se contabiliza por su histórico, incluso si fue reabierta o cambió de estado posteriormente.</p>
+                <h3>Cómo leer los indicadores</h3>
+                <div className="opx-detail-metric">
+                  <div><strong>Ciclos vencidos</strong><p>Una misma tarea puede registrar varios ciclos.</p></div>
+                  <b>{formatNumber(metrics.missedCycles)}</b>
+                </div>
+                <p><strong>Ritmo Diario:</strong> el total incluye apertura, cierre y actividades. Las actividades no registradas y fuera de tiempo son solo una parte del total.</p>
+                <p><strong>Tareas ad hoc:</strong> una tarea vencida se contabiliza por su histórico, incluso si fue reabierta o cambió de estado posteriormente.</p>
                 <p><strong>Cero vencidas:</strong> revisar la existencia de plazos evaluables antes de interpretar el resultado como buen desempeño.</p>
                 <p><strong>Cumplimiento de actividades de Ritmo Diario:</strong> no se muestra un porcentaje hasta contar con el denominador histórico verificado.</p>
               </aside>
             </div>
           </section>
           <section className="opx-section" aria-labelledby="opx-branch-title">
-            <div className="opx-section-title"><div><span>04 · SUCURSALES</span><h2 id="opx-branch-title">¿Dónde concentrar el seguimiento?</h2></div></div>
+            <div className="opx-section-title"><div><span>04 · SUCURSALES</span><h2 id="opx-branch-title">Seguimiento por sucursal</h2></div></div>
             <BranchRanking data={scoped} selection={branch} />
           </section>
-          <footer className="opx-footer">Grupo LA BI · La Rousse · Fuente: La Rousse Ops · Consulta de solo lectura · Sin ejecución de incentivos o sanciones</footer>
+          <footer className="opx-footer">Grupo LA BI · La Rousse · Fuente: La Rousse Ops · Consulta de solo lectura · Sin comparativo de periodos personalizados · Sin ejecución de incentivos o sanciones</footer>
         </> : null}
     </div>
   );
