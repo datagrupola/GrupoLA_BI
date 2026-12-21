@@ -517,7 +517,9 @@ test("A01: pre-effective cuts do not change global divisor or goal progress", ()
   assert.equal(p.countedPairs, 8);
   assert.equal(p.expectedPairs, 9);
   assert.equal(p.cutoffDay, 8);
-  assert.equal(p.projectedNet, 310000n);
+  assert.equal(p.projectedNet, null);
+  assert.equal(p.projectionThrough, lcDate(9));
+  assert.match(p.projectionReason, /Faltan cortes exigibles/);
 
   const goal = commercialGoalMetrics(data.rows, data.targets, ctx);
   assert.equal(goal.fullNet, 80000n);
@@ -701,4 +703,30 @@ test("Dos altas iguales: redondeo individual, cierre de mes y enero histórico",
   const rows = branches.map(b => ({...lcRow(b.id,21),date}));
   assert.equal(commercialProjection(rows,lcTargets,month,date,ctx).projectedNet,
     commercialProjection(rows,lcTargets,month,date).projectedNet);
+});
+
+test("El alta en el día abierto cambia el método de Todas antes de aportar", () => {
+  const branches = [...Array.from({length:8}, (_,i) => ({...lcBranches[0], id:lcId(10+i)})), lcBranches[1]];
+  const targets = branches.map(b => ({...lcTargets[0], branch_id:b.id}));
+  const rows = branches.slice(0,8).flatMap(b => Array.from({length:9}, (_,i) => lcRow(b.id,i+1)));
+  const history = targets[0], leon = targets.at(-1);
+  const open = {...lcRow(history.branch_id,10), net_sales:"900.00"};
+  const cases = [
+    ["2026-12-10T05:59:59Z", [], lcDate(9), null, 64, 2480000n, null],
+    ["2026-12-10T06:00:00Z", [open], lcDate(10), lcDate(9), 72, 2480000n, null],
+    ["2026-12-11T05:59:59Z", [open,lcRow(lcB,10)], lcDate(10), lcDate(9), 72, 2480000n, null],
+    ["2026-12-11T06:00:00Z", [...branches.slice(1).map(b => lcRow(b.id,10)),open], lcDate(10), lcDate(10), 81, 2948000n, 220000n],
+  ];
+  for (const [time, extra, global, through, pairs, total, leonNet] of cases) {
+    const ctx = coverageContext(branches,lcMonth,time);
+    const project = (selected, closed = false) => commercialProjection(
+      [...rows,...extra].filter(r => selected.some(t => t.branch_id === r.branch_id)),
+      selected,lcMonth,global,ctx,closed);
+    const all = project(targets);
+    assert.equal(all.projectionThrough ?? null, through, time);
+    assert.deepEqual([all.countedPairs,all.expectedPairs,all.projectedNet],[pairs,pairs,total],time);
+    assert.equal(project([leon]).projectedNet,leonNet,time);
+    assert.equal(project([history]).projectedNet,extra.length ? 558000n : 310000n,time);
+    if (through === lcDate(9)) assert.equal(project([history],true).projectedNet,310000n,time);
+  }
 });
