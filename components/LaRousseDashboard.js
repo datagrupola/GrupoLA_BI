@@ -113,6 +113,7 @@ function Forecast({ forecast }) {
           <div><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
           <div><span>Corte global</span><b>{date(forecast.globalDate)}</b></div>
         </div>
+        {forecast.projectionThrough && <small>Proyección al cierre del {date(forecast.projectionThrough)} (CDMX).</small>}
         {forecast.expectedPairs !== null && (
           <small className="lr7-forecast-warning">
             Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} cortes exigibles.
@@ -1152,7 +1153,7 @@ function MissingCuts({ projection }) {
     </span>
   );
 }
-function Branches({ data, selected, overall, reportedIncomplete, month, globalCutoff }) {
+function Branches({ data, selected, overall, reportedIncomplete, month, globalCutoff, useClosedDays }) {
   const groups = data.branches
     .filter((b) => !selected || b.id === selected)
     .map((b) => {
@@ -1164,7 +1165,7 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
         goal: commercialGoalMetrics(scopedRows, scopedTargets,
           coverageContext(data.branches,month,data.queried_at)),
         projection: commercialProjection(scopedRows, scopedTargets, month, globalCutoff,
-          coverageContext(data.branches,month,data.queried_at)),
+          coverageContext(data.branches,month,data.queried_at), useClosedDays),
       };
     })
     .sort(compareProjectedCompliance);
@@ -1504,7 +1505,7 @@ export default function LaRousseDashboard() {
             )}
             {!!data.targets.length && (
               <div className="lr16-performance-group" aria-label="Desempeño por sucursal">
-                <Branches data={data} selected={branch} overall={m} reportedIncomplete={reportedIncomplete} month={month} globalCutoff={globalCutoff} />
+                <Branches data={data} selected={branch} overall={m} reportedIncomplete={reportedIncomplete} month={month} globalCutoff={globalCutoff} useClosedDays={Boolean(forecast.projectionThrough)} />
               </div>
             )}
             {(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
