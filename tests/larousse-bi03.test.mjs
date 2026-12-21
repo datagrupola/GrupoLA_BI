@@ -69,7 +69,7 @@ test("BI-03: UI exposes six daily metrics and per-branch projection without chan
   assert.match(src, /dailyCommercialMetrics\(rows, dates\)/);
   for (const label of ["Ventas", "Tickets", "Piezas vendidas", "Afluencia", "Conversión", "Piezas por ticket"])
     assert.ok(src.includes('label: "' + label + '"'));
-  assert.match(src, /commercialProjection\(scopedRows, scopedTargets, month, globalCutoff,\s*coverageContext\(data\.branches,month,data\.queried_at\)\)/);
+  assert.match(src, /commercialProjection\(scopedRows, scopedTargets, month, globalCutoff,\s*coverageContext\(data\.branches,month,data\.queried_at\), useClosedDays\)/);
   assert.match(src, /<th>Proyección de cierre<\/th>/);
   assert.match(src, /<th>Cumplimiento proyectado<\/th>/);
   assert.match(src, /branch \? read\("([^"]*)"\)\.catch\(\(\) => null\)/);

@@ -1,3 +1,4 @@
+import { roundRatio } from "../lib/larousse-commercial.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -369,8 +370,8 @@ test("León Centro: closed operational days 9/11/13 and unchanged projection bef
 
     if(day===9)assert.equal(p.projectedNet,310000n);
     else{
-      assert.equal(p.projectedNet,null);
-      assert.match(p.projectionReason,/períodos elegibles distintos/);
+      assert.equal(p.projectedNet,530000n);
+      assert.equal(p.projectionThrough,lcDate(day));
     }
 
     const individual=lcProjection(data,lcDate(day),lcB);
@@ -656,4 +657,48 @@ test("Avisos: solo se excusa una ausencia sin obligaciones cerradas verificadas"
     if (label === "cerrado") assert.equal(hasIncompleteReportedSales([], targets.slice(-1), ctx), true);
     if (label === "vigencia desconocida") assert.equal(hasIncompleteReportedSales([], targets.slice(-1), ctx), true);
   }
+});
+
+test("Proyección al cierre CDMX: 171/171, detalle y filtros", () => {
+  const branches = [...Array.from({length:8}, (_,i) => ({...lcBranches[0], id:lcId(10+i)})), lcBranches[1]];
+  const targets = branches.map(b => ({...lcTargets[0], branch_id:b.id}));
+  const rows = branches.flatMap(b => Array.from({length:b.id === lcB ? 11 : 20}, (_,i) => ({
+    ...lcRow(b.id, i + (b.id === lcB ? 10 : 1)), net_sales:b.id === lcB ? "10000" : "1250",
+  })));
+  rows.push({...lcRow(branches[0].id,21), net_sales:"50000"}, lcRow(lcB,9));
+  const ctx = coverageContext(branches, lcMonth, "2026-12-21T18:00:00Z");
+  const project = (r,t,closed=false) => commercialProjection(r,t,lcMonth,lcDate(21),ctx,closed);
+  const all = project(rows,targets);
+  assert.deepEqual([all.countedPairs,all.expectedPairs,all.projectedNet], [171,171,53000000n]);
+  assert.equal(all.projectionThrough, lcDate(20));
+  let sum = 0n;
+  for (const t of targets) {
+    const scoped = rows.filter(r => r.branch_id === t.branch_id);
+    const detail = project(scoped,[t],true).projectedNet;
+    assert.equal(detail, t.branch_id === lcB ? 22000000n : 3875000n);
+    sum += detail;
+    if (t.branch_id === lcB) assert.equal(project(scoped,[t]).projectedNet, detail);
+    if (t === targets[0]) assert.equal(project(scoped,[t]).projectedNet, roundRatio(7500000n*31n,21n));
+  }
+  assert.equal(sum, all.projectedNet);
+  assert.equal(project(rows.slice(1),targets).projectedNet,null);
+  assert.equal(project([{...rows[0],net_sales:null},...rows.slice(1)],targets).projectedNet,null);
+});
+
+test("Dos altas iguales: redondeo individual, cierre de mes y enero histórico", () => {
+  const branches = lcBranches.map(b => ({...b, required_from:lcDate(10)}));
+  for (const end of [10,12,31]) {
+    const time = end === 31 ? "2027-01-01T06:00:00Z" : lcDate(end+1)+"T06:00:00Z";
+    const ctx = coverageContext(branches,lcMonth,time);
+    const rows = branches.flatMap(b => Array.from({length:end-9}, (_,i) => ({
+      ...lcRow(b.id,10+i), net_sales:i ? "0.00" : "0.01",
+    })));
+    assert.equal(commercialProjection(rows,lcTargets,lcMonth,lcDate(end),ctx).projectedNet,
+      end === 10 ? 44n : end === 12 ? 14n : 2n);
+  }
+  const month = "2027-01", date = month+"-21";
+  const ctx = coverageContext(branches,month,date+"T18:00:00Z");
+  const rows = branches.map(b => ({...lcRow(b.id,21),date}));
+  assert.equal(commercialProjection(rows,lcTargets,month,date,ctx).projectedNet,
+    commercialProjection(rows,lcTargets,month,date).projectedNet);
 });
