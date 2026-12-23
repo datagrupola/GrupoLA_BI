@@ -17,6 +17,7 @@ import {
   commercialMetrics,
   hasIncompleteReportedSales,
   commercialGoalMetrics,
+  commercialGoalDisplayMetrics,
   commercialCutoffDate,
   commercialProjection,
   formatHundredths,
@@ -80,13 +81,16 @@ function GoalProgress({ metrics }) {
   const width = visualProgress(metrics.fullNet, metrics.target);
   const label = percent(metrics.fullNet, metrics.target);
   return (
-    <article className="lr4-goal" aria-label="Avance contra meta">
+    <article className="lr4-goal" aria-label={metrics.provisional ? "Avance provisional · sucursales con meta" : "Avance contra meta"}>
       <MetricLabel>Avance contra meta</MetricLabel>
+      {metrics.provisional && <small className="lr2-metric-foot">Avance provisional · sucursales con meta ({metrics.included}/{metrics.total})</small>}
+      {metrics.pacasExcluded && <small className="lr2-metric-foot">Pacas MX excluida por datos no comparables.</small>}
+      {metrics.metaCount != null && <small className="lr2-metric-foot">Metas utilizables: {metrics.metaCount}/{metrics.total} sucursales.</small>}
       <strong className="lr8-goal-value">{label}</strong>
       <div className="lr8-goal-details">
         <div className={"lr4-track" + (width === null ? " lr4-track-empty" : "")}
           role={width === null ? undefined : "progressbar"}
-          aria-label="Cumplimiento de la meta"
+          aria-label={metrics.provisional ? "Cumplimiento de las metas de la cohorte incluida" : "Cumplimiento de la meta"}
           aria-valuemin={width === null ? undefined : 0}
           aria-valuemax={width === null ? undefined : 100}
           aria-valuenow={width === null ? undefined : width}
@@ -94,8 +98,8 @@ function GoalProgress({ metrics }) {
           {width !== null && <span style={{ width: width + "%" }} />}
         </div>
         <small>{metrics.remaining === null ? "Sin datos suficientes para calcular el avance" :
-          metrics.remaining === 0n ? "Meta alcanzada" :
-          <>Faltan <strong>{money(metrics.remaining)}</strong></>}</small>
+          metrics.remaining === 0n ? (metrics.provisional ? "Metas de la cohorte incluida alcanzadas" : "Meta alcanzada") :
+          <>Faltan <strong>{money(metrics.remaining)}</strong>{metrics.provisional && " · misma cohorte"}</>}</small>
       </div>
     </article>
   );
@@ -1439,7 +1443,7 @@ export default function LaRousseDashboard() {
   }, [data, month, branch, coverage.through, comparisonMode, reload]);
   const rows = data?.rows || [],
     m = commercialMetrics(rows, data?.targets || []),
-    goal = commercialGoalMetrics(rows, data?.targets || [], coverage),
+    goal = commercialGoalDisplayMetrics(rows, data?.targets || [], coverage, branch),
     forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage),
     reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast);
   const mixed=Boolean(data?.pacasStatus);
