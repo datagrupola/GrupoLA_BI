@@ -153,3 +153,10 @@ test("F01 store indicators consistently explain the separate La Rousse cohort",(
   assert.match(src, /if\(indicator!=="net"&&day.activityCuts\)day=\{\.\.\.day,cuts:day.activityCuts\}/);
   assert.doesNotMatch(src,/Ventas y afluencia incluyen Pacas MX/);
 });
+
+test("F02 provisional advance is explicit and applies only to the consolidated card",()=>{
+  assert.match(src,/goal = commercialGoalDisplayMetrics\(rows, data\?\.targets \|\| \[\], coverage, branch\)/);
+  assert.match(src,/Avance provisional · solo La Rousse/);
+  assert.match(src,/Faltan <strong>\{money\(metrics.remaining\)\}<\/strong>\{metrics.provisional && " · solo La Rousse"\}/);
+  assert.match(src,/goal: commercialGoalMetrics\(scopedRows, scopedTargets,/);
+});

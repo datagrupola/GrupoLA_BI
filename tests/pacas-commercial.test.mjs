@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PACAS_ID,PACAS_START,composeCommercial,validatePacasCommercial,mergeCommercialCatalogs } from "../lib/pacas-commercial.mjs";
-import { commercialMetrics,commercialProjection,commercialGoalMetrics,commercialCutoffDate,hasIncompleteReportedSales,validateCommercialV3 } from "../lib/larousse-commercial.mjs";
+import { commercialMetrics,commercialProjection,commercialGoalMetrics,commercialGoalDisplayMetrics,percent,commercialCutoffDate,hasIncompleteReportedSales,validateCommercialV3 } from "../lib/larousse-commercial.mjs";
 import { coverageContext,mergeCoverageCatalogs } from "../lib/larousse-coverage.mjs";
 import { branchDailyMetrics,withDailyCoverage } from "../lib/larousse-branch-series.mjs";
 import { dailyCommercialMetrics } from "../lib/larousse-daily.mjs";
@@ -152,4 +152,49 @@ test("F01: six store KPIs and daily coverage invariant under Pacas capture, abse
     const ownDaily=branchDailyMetrics(own.rows,dates,[PACAS_ID],"consolidated")[0].days[0];
     for(const k of ["tickets","pieces","footfall","conversion","piecesPerTicket"])assert.equal(ownDaily[k],null);
   }
+});
+
+test("F02 provisional progress uses only the original Finance numerator and denominator, never mixed",()=>{
+  // Synthetic scaled fixture reproduces the case's 56.43% without copying production cuts.
+  const f=finance("2026-12",22,"2026-12-23T12:00:00Z");
+  f.rows[0].net_sales="110752.50";
+  f.targets[0].amount="200000.00";
+  const original=metrics(f);
+  assert.equal(original.goal.fullNet,11285250n);
+  assert.equal(original.goal.target,20000000n);
+  assert.equal(original.goal.remaining,8714750n);
+  assert.equal(percent(original.goal.fullNet,original.goal.target),"56.43%");
+  const display=data=>commercialGoalDisplayMetrics(data.rows,data.targets,metrics(data).context);
+  const provisional={...original.goal,provisional:true};
+  for(const pacas of [source(),source([capture(PACAS_START,"999.99")]),null]){
+    const data=composeCommercial(f,pacas);
+    assert.equal(metrics(data).goal.remaining,null);
+    assert.deepEqual(display(data),provisional);
+    assert.equal(percent(display(data).fullNet,display(data).target),"56.43%");
+    const selected=composeCommercial(f,pacas,PACAS_ID);
+    assert.deepEqual(commercialGoalDisplayMetrics(selected.rows,selected.targets,metrics(selected).context,PACAS_ID),metrics(selected).goal);
+  }
+  // Before the first obligation, a known Pacas target permits true consolidated progress.
+  const metaOnly=composeCommercial(f,source([],"1000.00"));
+  assert.deepEqual(display(metaOnly),metrics(metaOnly).goal);
+  assert.equal(display(metaOnly).target,20100000n);
+  const complete=composeCommercial(f,source([capture(PACAS_START,"999.99")],"1000.00"));
+  assert.equal(display(complete).fullNet,11385249n);
+  assert.equal(display(complete).remaining,8714751n);
+  assert.deepEqual(display(complete),metrics(complete).goal);
+
+  const closed={...f,queried_at:"2026-12-24T06:00:00Z",rows:[...f.rows,ops(PACAS_START)]};
+  const missing=composeCommercial(closed,source([],"1000.00"));
+  assert.equal(metrics(missing).goal.remaining,null);
+  assert.deepEqual(display(missing),{...metrics(closed).goal,provisional:true});
+  const closedComplete=composeCommercial(closed,source([capture()],"1000.00"));
+  assert.deepEqual(display(closedComplete),metrics(closedComplete).goal);
+  const unavailable=composeCommercial({...f,targets:[{branch_id:branchId,amount:null}]},source());
+  assert.deepEqual(display(unavailable),metrics(unavailable).goal);
+  const noFinanceRows=composeCommercial({...f,rows:[]},source([capture()]));
+  assert.deepEqual(display(noFinanceRows),metrics(noFinanceRows).goal);
+  const individual=composeCommercial(f,source(),branchId);
+  assert.deepEqual(commercialGoalDisplayMetrics(individual.rows,individual.targets,metrics(individual).context,branchId),original.goal);
+  const prior=finance("2026-11",30);
+  assert.deepEqual(display(prior),metrics(prior).goal);
 });
