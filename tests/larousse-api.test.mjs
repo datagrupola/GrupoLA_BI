@@ -65,3 +65,35 @@ test("V3 uses its dedicated server credential and preserves explicit unknown",as
     globalThis.fetch=fetcher;
   }
 });
+
+test('income BFF independently authorizes session, restricts scope and validates response',async()=>{
+  let source=fs.readFileSync(new URL('../app/api/larousse/income/route.js',import.meta.url),'utf8');
+  for(const name of ['auth','larousse-income.mjs'])
+    source=source.replace("'../../../../lib/"+name+"'",JSON.stringify(new URL('../lib/'+(name==='auth'?'auth.js':name),import.meta.url).href));
+  const {GET}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const old={...process.env},fetcher=globalThis.fetch;
+  try{
+    process.env.SESSION_SECRET='fixture-income';
+    process.env.FINANCE_BI_V3_READ_TOKEN='b'.repeat(64);
+    process.env.FINANCE_BI_READ_TOKEN='a'.repeat(64);
+    process.env.FINANCE_BI_URL='https://finance.example/api/integrations/bi/v1/commercial-cuts';
+    const session=await createSessionToken('fixture-income');
+    const req=(query='month=2026-12',token=session)=>({url:'https://bi.example/api/larousse/income?'+query,cookies:{get:()=>({value:token})}});
+    let calls=0,broken=false;
+    globalThis.fetch=async(url,options)=>{
+      calls++;assert.equal(url.href,process.env.FINANCE_BI_URL+'?month=2026-12&version=income');
+      assert.equal(options.headers.Authorization,'Bearer '+'b'.repeat(64));
+      assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+      return Response.json({schema:'finance-bi-income-v1',month:broken?'2026-11':'2026-12',
+        queried_at:'2026-12-23T21:00:00Z',branches:[],rows:[]});
+    };
+    assert.equal((await GET(req('month=2026-12','invalid'))).status,401);
+    for(const q of ['month=2026-13','month=2026-12&branch=anything','month=2026-12&month=2026-11','month=2026-12&version=3'])
+      assert.equal((await GET(req(q))).status,400);
+    assert.equal(calls,0);
+    const r=await GET(req());assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
+    broken=true;assert.equal((await GET(req())).status,502);
+    process.env.FINANCE_BI_V3_READ_TOKEN=process.env.FINANCE_BI_READ_TOKEN;
+    assert.equal((await GET(req())).status,502);assert.equal(calls,2);
+  }finally{process.env=old;globalThis.fetch=fetcher}
+});

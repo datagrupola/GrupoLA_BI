@@ -818,3 +818,14 @@ button,input,select { font:inherit; }
 .pacas-operativo-table th[scope=row]{text-align:left}
 .pacas-operativo-table .pacas-table-wrap{overflow-x:auto}
 @media(max-width:560px){.pacas-operativo{padding:15px}.pacas-operativo-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.pacas-operativo-card{padding:12px}}
+
+.lr-income{margin-top:16px;min-width:0}
+.lr-income-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lr-income-heading button{border:1px solid #c4d4e4;border-radius:9px;background:#eaf2fc;color:#1d395b;font-weight:700;padding:9px 14px;cursor:pointer}
+.lr-income-heading button:disabled{opacity:.5;cursor:not-allowed}
+.lr-income-heading button:focus-visible,.lr-income .lr2-table-scroll:focus-visible{outline:2px solid #2857d6;outline-offset:3px}
+.lr-income table{white-space:nowrap}
+.lr-income th[scope=row]{text-align:left;font-weight:600}
+.lr-income-state{border-radius:999px;padding:3px 8px;font-size:12px;font-weight:700}
+.lr-income-state.approved{color:#185b38;background:#deefe6}
+.lr-income-state.pending{color:#795018;background:#fff2d5}

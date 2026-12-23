@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cents, money, summarize } from "../lib/larousse.mjs";
 import { PACAS_ID, includesPacas, validatePacasCommercial, composeCommercial, mergeCommercialCatalogs } from "../lib/pacas-commercial.mjs";
+import { incomeGroups, incomeCsv, incomeStatus, validateIncome } from "../lib/larousse-income.mjs";
 import { reviewCutCounts } from "../lib/larousse-review.mjs";
 import { dailyCommercialMetrics } from "../lib/larousse-daily.mjs";
 import {
@@ -854,7 +855,73 @@ function ConversionFootfallChart({ days, selectedDate, setSelectedDate, branches
   );
 }
 
-function Daily({ rows, branches, initialBranch, coverage }) {
+function IncomeTable({ month, selectedIds }) {
+  const [result, setResult] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    setResult(null);
+    fetch("/api/larousse/income?" + new URLSearchParams({month}), {
+      signal: controller.signal, cache: "no-store",
+    }).then(async r => {
+      if (!r.ok) throw Error("Ingresos no disponibles");
+      const data = validateIncome(await r.json(),month);
+      if (!controller.signal.aborted) setResult(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [month]);
+  const financeIds = selectedIds.filter(id => id !== PACAS_ID);
+  const groups = incomeGroups(result?.month === month ? result : null, financeIds);
+  const download = () => {
+    if (!groups?.length) return;
+    const url = URL.createObjectURL(new Blob([incomeCsv(groups)], {type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "ingresos-" + month + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <section className="lr2-panel lr-income" aria-label="Ingresos por medio de pago">
+      <div className="lr-income-heading">
+        <div>
+          <h2>Ingresos</h2>
+          <p className="lr3-note">La Rousse · Por día y aprobación de Finance. Efectivo en sistema; sin notas de crédito ni bonos.</p>
+        </div>
+        <button type="button" onClick={download} disabled={!financeIds.length || !groups?.length}>Descargar CSV</button>
+      </div>
+      {selectedIds.includes(PACAS_ID) && <p className="lr3-note">Pacas MX no dispone de desglose por medio de pago.</p>}
+      {!selectedIds.length ? <p className="lr2-empty">Selecciona al menos una sucursal.</p> :
+       !financeIds.length ? <p className="lr2-empty">No disponible para Pacas MX.</p> :
+       loading ? <p role="status">Consultando ingresos…</p> :
+       failed || groups === null ? <p role="status">Ingresos no disponibles. Vuelve a consultar.</p> :
+       !groups.length ? <p className="lr2-empty">Sin cortes para la selección.</p> :
+       <>
+         <div className="lr2-table-scroll" tabIndex={0} aria-label="Tabla desplazable de ingresos">
+           <table>
+             <thead><tr>{["Fecha","Estado","Efectivo","Crédito","Débito","AMEX","Total","Cobertura"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+             <tbody>{groups.map(g=><tr key={g.date+g.approved}>
+               <th scope="row"><time dateTime={g.date}>{g.date}</time></th>
+               <td><span className={"lr-income-state "+(g.approved?"approved":"pending")}>{incomeStatus(g.approved)}</span></td>
+               {[...g.values,g.total].map((value,index)=><td key={index}>{money(value)}</td>)}
+               <td>{g.known}/{g.cuts}</td>
+             </tr>)}</tbody>
+           </table>
+         </div>
+         <small>La cobertura indica cortes registrados con desglose comparable; un grupo incompleto no representa cero.</small>
+       </>}
+    </section>
+  );
+}
+
+function Daily({ rows, branches, initialBranch, coverage, month, reload }) {
   const [selectedDate, setSelectedDate] = useState(null);
   const [mainIndicator, setMainIndicator] = useState("net");
   const [additionalIndicators, setAdditionalIndicators] = useState([]);
@@ -1045,6 +1112,7 @@ function Daily({ rows, branches, initialBranch, coverage }) {
           </button>
         </div>
       )}
+      <IncomeTable key={month + ":" + reload} month={month} selectedIds={selectedIds} />
       {!!selectedIds.length && (
         <div className="lr17-daily-paired" aria-label="Participación y tráfico de las sucursales seleccionadas">
           <SalesByBranchChart rows={scopedRows} branches={branches} selectedIds={selectedIds} />
@@ -1541,7 +1609,11 @@ export default function LaRousseDashboard() {
             {(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
               <Daily key={month + ":" + branch} rows={chartRows}
                 branches={catalog} initialBranch={branch}
-                coverage={coverageContext(catalog,month,data.queried_at)} />
+                coverage={coverageContext(catalog,month,data.queried_at)} month={month} reload={reload} />
+            )}
+            {!(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
+              <IncomeTable key={month + ":" + branch + ":" + reload} month={month}
+                selectedIds={branch ? [branch] : catalog.map(b=>b.id)} />
             )}
             <CommercialComparison comparison={comparison} windows={windows}
               loading={comparisonLoading || !currentComparison && !comparisonError && !!windows}
