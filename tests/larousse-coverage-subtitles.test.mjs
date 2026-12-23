@@ -14,9 +14,9 @@ test("UI summary shows requested concise dynamic labels and preserves diagnostic
   assert.match(part, /const present = day\.cuts\.presentIds\.length/);
   assert.match(part, /const pending = day\.cuts\.pendingIds\.length/);
   assert.match(part, /const missing = day\.cuts\.missingIds\.length/);
-  assert.match(part, /<strong>\{present\}\/\{expected\}<\/strong> cortes/);
+  assert.match(part, /<strong>\{present\}\/\{expected\}<\/strong> \{mixed\?"registros \(Finance\/Pacas\)":"cortes"\}/);
   assert.match(part, /Revisión de Finance pendiente: <strong>\{pending\}<\/strong>/);
-  assert.match(part, /Cortes faltantes: <strong>\{missing\}<\/strong>/);
+  assert.match(part, /\{mixed\?"Registros faltantes:":"Cortes faltantes:"\} <strong>\{missing\}<\/strong>/);
   assert.match(part, /title=\{dailyCoverageText\(day, indicator, branches\)\}/);
 });
 test("7 of 8 cuts with two awaiting Finance review and BBVA missing", () => {

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { money, summarize } from "../lib/larousse.mjs";
+import { cents, money, summarize } from "../lib/larousse.mjs";
+import { PACAS_ID, includesPacas, validatePacasCommercial, composeCommercial, mergeCommercialCatalogs } from "../lib/pacas-commercial.mjs";
 import { reviewCutCounts } from "../lib/larousse-review.mjs";
 import { dailyCommercialMetrics } from "../lib/larousse-daily.mjs";
 import {
@@ -99,7 +100,7 @@ function GoalProgress({ metrics }) {
     </article>
   );
 }
-function Forecast({ forecast }) {
+function Forecast({ forecast, mixed=false }) {
   const missingCuts = forecast.knownMissingPairs;
   const date = (value) => value ? new Intl.DateTimeFormat("es-MX", {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
@@ -111,12 +112,12 @@ function Forecast({ forecast }) {
       <div className="lr8-forecast-support">
         <div className="lr7-forecast-details">
           <div><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
-          <div><span>Corte global</span><b>{date(forecast.globalDate)}</b></div>
+          <div><span>{mixed?"Último reporte global":"Corte global"}</span><b>{date(forecast.globalDate)}</b></div>
         </div>
         {forecast.projectionThrough && <small>Proyección al cierre del {date(forecast.projectionThrough)} (CDMX).</small>}
         {forecast.expectedPairs !== null && (
           <small className="lr7-forecast-warning">
-            Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} cortes exigibles.
+            Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} {mixed?"registros exigibles (Finance y Pacas).":"cortes exigibles."}
           </small>
         )}
         {forecast.unknownIds?.length > 0 && (
@@ -126,14 +127,14 @@ function Forecast({ forecast }) {
         )}
         {missingCuts > 0 && (
             <small className="lr7-forecast-warning">
-              {missingCuts} {missingCuts === 1 ? "corte faltante" : "cortes faltantes"}
+              {missingCuts} {mixed?"registros faltantes":missingCuts === 1 ? "corte faltante" : "cortes faltantes"}
               {forecast.unknownIds?.length > 0 ? " comprobados" : ""}.
             </small>
           )}
         {forecast.scopedDate !== null && forecast.globalDate !== null &&
           forecast.scopedDate < forecast.globalDate && (
             <small className="lr7-forecast-warning">
-              Último corte de la selección: {date(forecast.scopedDate)}.
+              {mixed?"Último reporte de la selección:":"Último corte de la selección:"} {date(forecast.scopedDate)}.
             </small>
           )}
         {forecast.projectedNet === null && (
@@ -218,13 +219,14 @@ function dailyCoverageText(day, indicator, branches) {
   const list = (ids) => ids.map((id) => names.get(id) || id).join(", ");
   if(day.cuts.closed===false)return "Día operativo aún no cerrado.";
   const unknown=day.cuts.unknownIds?.length||0;
+  const mixed=branches.some(b=>b.id===PACAS_ID);
   const parts = ["Cobertura: " + coverage.known + "/" + coverage.expected + " sucursales verificables",
     ...(unknown?["Vigencia no verificable: "+list(day.cuts.unknownIds)]:[]),
-    "Cortes existentes: " + day.cuts.presentIds.length + "/" + day.cuts.expected,
+    (mixed?"Registros existentes: ":"Cortes existentes: ") + day.cuts.presentIds.length + "/" + day.cuts.expected,
     "Estado: " + (day[indicator] === null ? "Sin valor utilizable" :
       coverage.complete ? "Cobertura completa" : "Consolidado parcial")];
   for (const [label, ids] of [
-    ["Falta corte", day.cuts.missingIds],
+    [mixed?"Falta corte o captura":"Falta corte", day.cuts.missingIds],
     ["Corte duplicado (excluido)", day.cuts.duplicateIds],
     ["Estado no reportable (excluido)", day.cuts.unreportableIds],
     ["Datos insuficientes para este indicador", coverage.insufficientIds],
@@ -238,6 +240,7 @@ function dailyCoverageText(day, indicator, branches) {
 }
 function DailyCoverage({ day, indicator, branches }) {
   if (!day) return null;
+  const mixed=branches.some(b=>b.id===PACAS_ID);
   const present = day.cuts.presentIds.length;
   const expected = day.cuts.expected;
   const pending = day.cuts.pendingIds.length;
@@ -248,13 +251,13 @@ function DailyCoverage({ day, indicator, branches }) {
     return <p className="lr19-coverage"
       title={dailyCoverageText(day,indicator,branches)}>
       Cobertura no verificable en {day.cuts.unknownIds.length} sucursales.
-      {missing>0 && <> Cortes faltantes comprobados: {missing}.</>}
+      {missing>0 && <> {mixed?"Registros faltantes comprobados:":"Cortes faltantes comprobados:"} {missing}.</>}
     </p>;
   return <p className="lr19-coverage lr20-summary" aria-live="polite"
     title={dailyCoverageText(day, indicator, branches)}>
-    <span className="lr20-summary-item"><strong>{present}/{expected}</strong> cortes</span>
+    <span className="lr20-summary-item"><strong>{present}/{expected}</strong> {mixed?"registros (Finance/Pacas)":"cortes"}</span>
     <span className={"lr20-summary-item " + (pending === 0 ? "lr20-status-clear" : "lr20-status-pending")}>Revisión de Finance pendiente: <strong>{pending}</strong></span>
-    <span className={"lr20-summary-item " + (missing === 0 ? "lr20-status-clear" : "lr20-status-missing")}>Cortes faltantes: <strong>{missing}</strong></span>
+    <span className={"lr20-summary-item " + (missing === 0 ? "lr20-status-clear" : "lr20-status-missing")}>{mixed?"Registros faltantes:":"Cortes faltantes:"} <strong>{missing}</strong></span>
   </p>;
 }
 
@@ -921,6 +924,7 @@ function Daily({ rows, branches, initialBranch, coverage }) {
     <section className="lr2-panel lr6-daily">
       <div className="lr9-daily-header lr12-daily-header">
         <h2>Evolución diaria</h2>
+        {selectedIds.includes(PACAS_ID)&&<p className="lr3-note">Ventas y afluencia incluyen Pacas MX. Tickets, piezas, conversión y piezas por ticket: solo La Rousse; Pacas no disponible.</p>}
       </div>
       <div className="lr9-indicator-picker lr12-metric-tabs lr13-main-tabs"
         role="tablist" aria-label="Métrica principal de evolución diaria">
@@ -1123,7 +1127,7 @@ function CommercialComparison({ comparison, windows, loading, error, mode, onMod
               <tbody>
                 {comparison.metrics.map((metric) => (
                   <tr key={metric.key}>
-                    <th scope="row">{metric.label}</th>
+                    <th scope="row">{metric.label}{metric.financeOnly&&<small> · Solo La Rousse</small>}</th>
                     <td>{formatValue(metric, metric.currentValue)}</td>
                     <td>{formatValue(metric, metric.previousValue)}</td>
                     <td className="lr10-comparison-delta">{formatChange(metric)}</td>
@@ -1142,12 +1146,12 @@ function branchMissingCuts(projection) {
   return projection.expectedPairs === null
     ? null : projection.knownMissingPairs;
 }
-function MissingCuts({ projection }) {
+function MissingCuts({ projection, capture=false }) {
   const missing = branchMissingCuts(projection);
   const status = missing === null ? "unavailable" : missing === 0 ? "zero" : "alert";
   return (
     <span className={"lr15-missing-cuts lr15-missing-cuts--" + status}
-      aria-label={missing === null ? "Cortes faltantes no disponibles" :
+      aria-label={capture?(missing===null?"Capturas faltantes no disponibles":missing+" capturas faltantes"):missing === null ? "Cortes faltantes no disponibles" :
         missing + (missing === 1 ? " corte faltante" : " cortes faltantes")}>
       {missing === null ? "No disponible" : missing}
     </span>
@@ -1185,7 +1189,7 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
               <th>Avance</th>
               <th>Faltante</th>
               <th>Participación</th>
-              <th>Cortes faltantes</th>
+              <th>{data.pacasStatus?"Registros faltantes":"Cortes faltantes"}</th>
               <th>Tickets</th>
             </tr>
           </thead>
@@ -1221,7 +1225,7 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
                   )}
                 </td>
                 <td>
-                  <MissingCuts projection={b.projection} />
+                  <MissingCuts projection={b.projection} capture={b.id===PACAS_ID} />
                 </td>
                 <td>{number(b.m.tickets.value)}</td>
               </tr>
@@ -1250,7 +1254,7 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
                 <div><dt>Avance actual</dt><dd>{percent(b.goal.fullNet, b.goal.target)}</dd></div>
                 <div><dt>Faltante</dt><dd>{money(b.goal.remaining)}</dd></div>
                 <div><dt>Participación</dt><dd>{percent(overall.complete ? b.m.fullNet : null, overall.fullNet)}</dd></div>
-                <div><dt>Cortes faltantes</dt><dd><MissingCuts projection={b.projection} /></dd></div>
+                <div><dt>{b.id===PACAS_ID?"Capturas faltantes":"Cortes faltantes"}</dt><dd><MissingCuts projection={b.projection} capture={b.id===PACAS_ID} /></dd></div>
                 <div><dt>Tickets</dt><dd>{number(b.m.tickets.value)}</dd></div>
               </dl>
             </details>
@@ -1314,6 +1318,17 @@ function History({ data, selected, rows }) {
     </details>
   );
 }
+async function readPacas(finance,scope,signal) {
+  if(!includesPacas(finance.month))return composeCommercial(finance,null,scope);
+  try {
+    const result=await fetch("/api/pacas/commercial?"+new URLSearchParams({month:finance.month}),{signal,cache:"no-store"});
+    if(!result.ok)throw Error("Pacas no disponible");
+    return composeCommercial(finance,validatePacasCommercial(await result.json(),finance.month),scope);
+  }catch(error){
+    if(signal.aborted)throw error;
+    return composeCommercial(finance,null,scope);
+  }
+}
 export default function LaRousseDashboard() {
   const [month, setMonth] = useState(currentMonth),
     [branch, setBranch] = useState(""),
@@ -1335,18 +1350,20 @@ export default function LaRousseDashboard() {
     setData(null);
     setChartRows([]);
     setGlobalCutoff(null);
-    const read = async (scope) => {
+    const read = async (scope, requestedMonth=month) => {
       const response = await fetch(
         "/api/larousse?" +
           new URLSearchParams({
-            month,
+            month: requestedMonth,
             version: "3",
-            ...(scope ? { branch: scope } : {}),
+            ...(scope && scope!==PACAS_ID ? { branch: scope } : {}),
           }),
         { signal: controller.signal, cache: "no-store" },
       );
       if (!response.ok) throw Error("No fue posible consultar Finance.");
-      return response.json();
+      const finance=await response.json();
+      if(scope&&scope!==PACAS_ID)return finance;
+      return readPacas(finance,scope,controller.signal);
     };
     // If a branch is selected, independently read the unfiltered month to
     // obtain the legacy GLOBAL cutoff date. Never substitute branch date.
@@ -1364,7 +1381,7 @@ export default function LaRousseDashboard() {
           setChartRows(branch ? (global?.rows || selected.rows) : selected.rows);
           const globalData = branch ? global : selected;
           setGlobalCutoff(commercialCutoffDate(
-            globalData?.rows || [], month,
+            (globalData?.rows || []).filter(row=>!branch||branch===PACAS_ID||row.branch_id!==PACAS_ID), month,
             coverageContext(globalData?.branches, month, globalData?.queried_at),
           ));
         }
@@ -1395,18 +1412,19 @@ export default function LaRousseDashboard() {
     setComparisonLoading(true);
     Promise.all(missingMonths.map(async (item) => {
       const response = await fetch("/api/larousse?" + new URLSearchParams({
-        month: item, version: "3", ...(branch ? { branch } : {}),
+        month: item, version: "3", ...(branch&&branch!==PACAS_ID ? { branch } : {}),
       }), { signal: controller.signal, cache: "no-store" });
       if (!response.ok) throw Error("No fue posible consultar el período anterior de Finance.");
-      return response.json();
+      const finance=await response.json();
+      return branch&&branch!==PACAS_ID?finance:readPacas(finance,branch,controller.signal);
     })).then((batches) => {
       if (!controller.signal.aborted) {
         setComparisonExtra({
           month, branch, mode: comparisonMode, cutoff: coverage.through,
           rows: [...data.rows, ...batches.flatMap(b=>b.rows)],
-          branches:mergeCoverageCatalogs([
+          branches:mergeCommercialCatalogs([
             data.branches,...batches.map(b=>b.branches),
-          ]),
+          ],mergeCoverageCatalogs),
         });
       }
     }).catch((reason) => {
@@ -1421,6 +1439,10 @@ export default function LaRousseDashboard() {
     goal = commercialGoalMetrics(rows, data?.targets || [], coverage),
     forecast = commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage),
     reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast);
+  const mixed=Boolean(data?.pacasStatus);
+  const financeOnly=mixed&&!branch;
+  const subtotalTarget=mixed&&m.target===null&&m.targetKnown>0?(data.targets||[]).reduce((sum,target)=>sum+(cents(target.amount)??0n),0n):null;
+  const activityNote=financeOnly?"Solo La Rousse · Pacas no captura este indicador":null;
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
     comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === coverage.through;
@@ -1444,7 +1466,7 @@ export default function LaRousseDashboard() {
               type="month"
               value={month}
               onChange={(e) => {
-                if (e.target.value) setMonth(e.target.value);
+                if (e.target.value) { setMonth(e.target.value); if(branch===PACAS_ID&&!includesPacas(e.target.value))setBranch(""); }
               }}
             />
           </label>
@@ -1479,33 +1501,34 @@ export default function LaRousseDashboard() {
         data && (
           <>
             {(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
+            {mixed && <p className="lr4-coverage">Pacas MX: {data.pacasStatus==="UNAVAILABLE"?"fuente de captura no disponible; consolidado parcial.":data.pacasStatus==="PRE_VIGENCIA"?"sin captura antes de la vigencia.":"captura propia, no cortes aprobados por Finance."}</p>}
             <section className="lr4-lead" aria-label="Indicadores principales">
               <Card hero label="Venta neta"
                 value={m.sales.known ? money(m.sales.knownNet) : "No disponible"}
-                note={!m.complete && rows.length ? "Subtotal disponible · excluye históricos" : null} />
-              <Card label="Meta mensual" value={money(m.target)}
-                note={m.targetKnown < data.targets.length ? "Faltan metas por configurar" : null} />
+                note={(!m.complete||mixed&&reportedIncomplete) && rows.length ? "Subtotal disponible · excluye históricos" : null} />
+              <Card label="Meta mensual" value={money(m.target??subtotalTarget)}
+                note={subtotalTarget!==null?"Subtotal de metas disponibles · meta consolidada incompleta":m.targetKnown < data.targets.length ? "Faltan metas por configurar" : null} />
               <GoalProgress metrics={goal} />
-              <Forecast forecast={forecast} />
+              <Forecast forecast={forecast} mixed={mixed} />
             </section>
             <section className="lr4-activity" aria-label="Indicadores de tienda">
-              <Card label="Ticket promedio" value={money(m.average)} />
-              <Card label="Tickets" value={number(m.tickets.value)} />
-              <Card label="Afluencia" value={number(m.footfall.value)} />
-              <Card label="Piezas vendidas" value={number(m.pieces.value)} />
+              <Card label="Ticket promedio" value={money(m.average)} note={activityNote} />
+              <Card label="Tickets" value={number(m.tickets.value)} note={activityNote} />
+              <Card label="Afluencia" value={number(m.footfall.value)} note={mixed&&reportedIncomplete?"Cobertura parcial de registros":null} />
+              <Card label="Piezas vendidas" value={number(m.pieces.value)} note={activityNote} />
               <Card label="Conversión" value={formatHundredths(m.conversion, "%")}
-                note={m.conversion === null ? "Datos incompletos o afluencia cero" : null} />
+                note={activityNote||(m.conversion === null ? "Datos incompletos o afluencia cero" : null)} />
               <Card label="Piezas por ticket" value={formatHundredths(m.piecesPerTicket)}
-                note={m.piecesPerTicket === null ? "Datos incompletos o tickets cero" : null} />
+                note={activityNote||(m.piecesPerTicket === null ? "Datos incompletos o tickets cero" : null)} />
             </section>
             {!rows.length && (
               <div role="status" className="lr2-empty">
-                Sin cortes para el período y sucursal seleccionados.
+                {mixed?"Sin registros de captura/cortes para la selección.":"Sin cortes para el período y sucursal seleccionados."}
               </div>
             )}
             {!!data.targets.length && (
               <div className="lr16-performance-group" aria-label="Desempeño por sucursal">
-                <Branches data={data} selected={branch} overall={m} reportedIncomplete={reportedIncomplete} month={month} globalCutoff={globalCutoff} useClosedDays={Boolean(forecast.projectionThrough)} />
+                <Branches data={data} selected={branch} overall={mixed&&reportedIncomplete?{...m,complete:false}:m} reportedIncomplete={reportedIncomplete} month={month} globalCutoff={globalCutoff} useClosedDays={Boolean(forecast.projectionThrough)} />
               </div>
             )}
             {(commercialMetrics(chartRows, []).commercial.length > 0 || coverage.through !== null) && (
@@ -1528,7 +1551,7 @@ export default function LaRousseDashboard() {
         )
       )}
       <footer className="lr3-footer" aria-label="Fuente del dashboard">
-        <span>Grupo LA BI · La Rousse · Información comercial de Finance</span>
+        <span>Grupo LA BI · {mixed?"Finance (La Rousse) y captura Pacas MX":"La Rousse · Información comercial de Finance"}</span>
       </footer>
     </div>
   );
