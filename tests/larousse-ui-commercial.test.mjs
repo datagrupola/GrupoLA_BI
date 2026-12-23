@@ -146,3 +146,10 @@ test("F02: reported-sales completeness notice does not contradict goal progress"
   assert.ok(source.includes("<GoalProgress metrics={goal} />"));
   assert.ok(source.includes("Sin datos suficientes para calcular el avance"));
 });
+
+test("F01 store indicators consistently explain the separate La Rousse cohort",()=>{
+  assert.match(src, /<Card label="Afluencia" value=\{number\(m.footfall.value\)\} note=\{activityNote\}/);
+  assert.match(src, /Solo ventas incluyen Pacas MX\. Los indicadores de tienda corresponden exclusivamente a La Rousse/);
+  assert.match(src, /if\(indicator!=="net"&&day.activityCuts\)day=\{\.\.\.day,cuts:day.activityCuts\}/);
+  assert.doesNotMatch(src,/Ventas y afluencia incluyen Pacas MX/);
+});

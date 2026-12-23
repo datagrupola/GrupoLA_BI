@@ -20,12 +20,12 @@ export async function GET(request){
     const start=month+'-01';
     const rows=await sql`
       WITH captures AS (
-        SELECT d.capture_date::text AS date,d.visits::text AS footfall,
+        SELECT d.capture_date::text AS date,
           sum(b.sales)::text AS net_sales,count(b.brand)::int AS brands
         FROM pacas_operativo.daily d LEFT JOIN pacas_operativo.brand_daily b USING(capture_date)
         WHERE d.capture_date>=${start}::date AND d.capture_date>=${PACAS_START}::date
           AND d.capture_date<${start}::date+interval '1 month'
-        GROUP BY d.capture_date,d.visits
+        GROUP BY d.capture_date
       )
       SELECT coalesce((select jsonb_agg(to_jsonb(c) order by c.date) from captures c),'[]'::jsonb) AS rows,
         (select target::text from pacas_operativo.monthly_target where period_date=${start}::date) AS target
