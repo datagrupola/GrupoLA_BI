@@ -153,3 +153,11 @@ test("F01 store indicators consistently explain the separate La Rousse cohort",(
   assert.match(src, /if\(indicator!=="net"&&day.activityCuts\)day=\{\.\.\.day,cuts:day.activityCuts\}/);
   assert.doesNotMatch(src,/Ventas y afluencia incluyen Pacas MX/);
 });
+
+test("F03 provisional global goal is explicitly scoped to the positive-target cohort",()=>{
+  assert.match(src,/goal = commercialGoalDisplayMetrics\(rows, data\?\.targets \|\| \[\], coverage, branch\)/);
+  assert.match(src,/Avance provisional · sucursales con meta \(\{metrics.included\}\/\{metrics.total\}\)/);
+  assert.match(src,/Pacas MX excluida por datos no comparables/);
+  assert.match(src,/Faltan <strong>\{money\(metrics.remaining\)\}<\/strong>\{metrics.provisional && " · misma cohorte"\}/);
+  assert.match(src,/goal: commercialGoalMetrics\(scopedRows, scopedTargets,/);
+});

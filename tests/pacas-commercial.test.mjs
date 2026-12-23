@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PACAS_ID,PACAS_START,composeCommercial,validatePacasCommercial,mergeCommercialCatalogs } from "../lib/pacas-commercial.mjs";
-import { commercialMetrics,commercialProjection,commercialGoalMetrics,commercialCutoffDate,hasIncompleteReportedSales,validateCommercialV3 } from "../lib/larousse-commercial.mjs";
+import { commercialMetrics,commercialProjection,commercialGoalMetrics,commercialGoalDisplayMetrics,percent,commercialCutoffDate,hasIncompleteReportedSales,validateCommercialV3 } from "../lib/larousse-commercial.mjs";
 import { coverageContext,mergeCoverageCatalogs } from "../lib/larousse-coverage.mjs";
 import { branchDailyMetrics,withDailyCoverage } from "../lib/larousse-branch-series.mjs";
 import { dailyCommercialMetrics } from "../lib/larousse-daily.mjs";
@@ -152,4 +152,82 @@ test("F01: six store KPIs and daily coverage invariant under Pacas capture, abse
     const ownDaily=branchDailyMetrics(own.rows,dates,[PACAS_ID],"consolidated")[0].days[0];
     for(const k of ["tickets","pieces","footfall","conversion","piecesPerTicket"])assert.equal(ownDaily[k],null);
   }
+});
+
+test("F03: global progress with any missing or zero meta matches the same positive-target cohort",()=>{
+  const f=finance("2026-12",22,"2026-12-23T12:00:00Z");
+  const extraId="another";
+  f.branches.push({id:extraId,name:"Other",coverage_status:"KNOWN",required_from:null});
+  f.rows.push(...f.rows.map(r=>({...r,branch_id:extraId,net_sales:"900.00"})));
+  f.targets.push({branch_id:extraId,amount:null});
+  const display=data=>commercialGoalDisplayMetrics(data.rows,data.targets,metrics(data).context);
+  const baseline=finance();
+  const expected=metrics(baseline).goal;
+  assert.deepEqual(expected,{fullNet:220000n,target:310000n,remaining:90000n});
+  const absent=display(f);
+  assert.deepEqual(absent,{...expected,provisional:true,included:1,total:2,pacasExcluded:false});
+  assert.equal(percent(absent.fullNet,absent.target),"70.97%");
+  assert.equal(metrics(f).m.sales.knownNet,2200000n);
+  for(const missingMeta of [null,"0.00","invalid"]){
+    const changed={...f,targets:[f.targets[0],{branch_id:extraId,amount:missingMeta}],
+      rows:f.rows.map(r=>r.branch_id===extraId?{...r,net_sales:"999999.99"}:r)};
+    assert.deepEqual(display(changed),absent);
+    const individual=commercialGoalDisplayMetrics(
+      changed.rows.filter(r=>r.branch_id===extraId),[changed.targets[1]],metrics(changed).context,extraId);
+    assert.equal(percent(individual.fullNet,individual.target),"No disponible");
+  }
+  const complete={...f,targets:[f.targets[0],{branch_id:extraId,amount:"10000.00"}]};
+  assert.deepEqual(display(complete),metrics(complete).goal);
+  const allAbsent={...f,targets:f.targets.map(t=>({...t,amount:null}))};
+  assert.equal(display(allAbsent).remaining,null);
+  assert.equal(display(allAbsent).metaCount,0);
+  // A positive-target branch with missing or invalid sales cannot be silently removed.
+  for(const rows of [f.rows.filter(r=>r.branch_id!==branchId),
+    f.rows.map(r=>r.branch_id===branchId?{...r,net_sales:null}:r)]){
+    const broken={...f,rows};
+    assert.equal(display(broken).remaining,null);
+    assert.equal(display(broken).provisional,undefined);
+    assert.equal(display(broken).metaCount,1);
+  }
+  const historical=finance("2026-11",30);
+  historical.branches.push(f.branches[1]);historical.targets.push(f.targets[1]);
+  historical.rows.push({...ops("2026-11-01"),branch_id:extraId});
+  assert.deepEqual(display(historical),{...metrics(finance("2026-11",30)).goal,
+    provisional:true,included:1,total:2,pacasExcluded:false});
+});
+
+test("F03: preserve Pacas activation and explicit unavailable-source fallback in the positive-meta cohort",()=>{
+  const f=finance("2026-12",22,"2026-12-23T12:00:00Z");
+  f.rows[0].net_sales="110752.50";
+  f.targets[0].amount="200000.00";
+  const display=data=>commercialGoalDisplayMetrics(data.rows,data.targets,metrics(data).context);
+  const expected=metrics(f).goal;
+  assert.equal(expected.fullNet,11285250n);
+  assert.equal(expected.remaining,8714750n);
+  assert.equal(percent(expected.fullNet,expected.target),"56.43%");
+  for(const pacas of [source(),source([capture(PACAS_START,"999.99")]),source([capture()],"0.00"),null]){
+    const data=composeCommercial(f,pacas);
+    assert.deepEqual(display(data),{...expected,provisional:true,included:1,total:2,pacasExcluded:false});
+    assert.equal(percent(display(data).fullNet,display(data).target),"56.43%");
+    const individual=composeCommercial(f,pacas,PACAS_ID);
+    assert.deepEqual(commercialGoalDisplayMetrics(individual.rows,individual.targets,metrics(individual).context,PACAS_ID),metrics(individual).goal);
+  }
+  const knownMeta=composeCommercial(f,source([],"1000.00"));
+  assert.deepEqual(display(knownMeta),metrics(knownMeta).goal);
+  const knownCapture=composeCommercial(f,source([capture(PACAS_START,"999.99")],"1000.00"));
+  assert.deepEqual(display(knownCapture),metrics(knownCapture).goal);
+  const closed={...f,queried_at:"2026-12-24T06:00:00Z",rows:[...f.rows,ops(PACAS_START)]};
+  const missing=composeCommercial(closed,source([],"1000.00"));
+  assert.deepEqual(display(missing),{...metrics(closed).goal,provisional:true,included:1,total:2,pacasExcluded:true});
+  const closedComplete=composeCommercial(closed,source([capture()],"1000.00"));
+  assert.deepEqual(display(closedComplete),metrics(closedComplete).goal);
+  // Positive-target Pacas may be the only valid denominator if Finance's meta is absent.
+  const pacasOnly=composeCommercial({...closed,targets:[{branch_id:branchId,amount:null}]},source([capture()],"1000.00"));
+  assert.deepEqual(display(pacasOnly),{fullNet:29n,target:100000n,remaining:99971n,provisional:true,included:1,total:2,pacasExcluded:false});
+  const allMissing=composeCommercial({...f,targets:[{branch_id:branchId,amount:null}]},source());
+  assert.equal(display(allMissing).remaining,null);
+  assert.equal(display(allMissing).metaCount,0);
+  const badFinance=composeCommercial({...closed,rows:[]},source([],"1000.00"));
+  assert.equal(display(badFinance).remaining,null);
+  assert.equal(display(badFinance).provisional,undefined);
 });
