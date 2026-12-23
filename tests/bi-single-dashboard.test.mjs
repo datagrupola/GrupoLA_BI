@@ -9,15 +9,17 @@ const login = read("app/login/page.js");
 const styles = read("app/globals.css");
 const dashboard = read("components/LaRousseDashboard.js");
 
-test("portal provides two official La Rousse dashboards without reintroducing legacy business views", () => {
+test("portal provides two official La Rousse dashboards plus Pacas MX", () => {
   assert.match(shell, /<LaRousseDashboard\s*\/>/);
   assert.equal(shell.match(/<LaRousseDashboard\s*\/>/g)?.length, 1);
   assert.match(shell, /<LaRousseOperationalDashboard\s*\/>/);
   assert.equal(shell.match(/<LaRousseOperationalDashboard\s*\/>/g)?.length, 1);
   assert.match(shell, /setView\("operational"\)/);
   assert.match(shell, /setView\("commercial"\)/);
-  assert.match(shell, /mainId = isCommercial \? "dashboard-comercial" : "dashboard-operativo"/);
-  assert.doesNotMatch(shell, /PacasDashboard|<iframe|activeView|views\s*=|setActiveView/);
+  assert.match(shell, /mainId = isPacas \? "dashboard-pacas" : isCommercial \? "dashboard-comercial" : "dashboard-operativo"/);
+  assert.equal(shell.match(/<PacasDashboard\s*\/>/g)?.length, 1);
+  assert.match(shell, /setView\("pacas"\)/);
+  assert.doesNotMatch(shell, /<iframe|activeView|views\s*=|setActiveView/);
 });
 
 test("retired business views and obsolete Looker links are absent from the visible portal", () => {
@@ -42,7 +44,7 @@ test("brand copy and authentication remain available", () => {
   assert.match(login, /dashboard comercial de La Rousse/);
 });
 
-test("finance-related commercial indicators remain present and Pacas stays in repository for later", () => {
+test("finance-related commercial indicators remain present and Pacas is reactivated separately", () => {
   assert.match(dashboard, /commercialProjection\(rows, data\?\.targets \|\| \[\], month, globalCutoff, coverage\)/);
   assert.match(dashboard, /label="Conversión"/);
   assert.match(dashboard, /label="Piezas por ticket"/);
