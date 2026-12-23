@@ -213,13 +213,15 @@ const DAILY_OPTIONS = [
 const DAILY_UNIT_INDICATORS = new Set(["tickets", "pieces", "footfall"]);
 // One description shared by the selected point, accessible target and detail table.
 function dailyCoverageText(day, indicator, branches) {
+  if(indicator!=="net"&&day?.activityCuts)day={...day,cuts:day.activityCuts};
   const coverage = day?.coverage?.[indicator];
   if (!coverage) return "";
+  if(indicator!=="net"&&day.activityCuts?.expected===0&&day.cuts.unknownIds?.length===0&&day[indicator]===null)return "Sin indicador de tienda utilizable en la selección.";
   const names = new Map(branches.map((branch) => [branch.id, branch.name]));
   const list = (ids) => ids.map((id) => names.get(id) || id).join(", ");
   if(day.cuts.closed===false)return "Día operativo aún no cerrado.";
   const unknown=day.cuts.unknownIds?.length||0;
-  const mixed=branches.some(b=>b.id===PACAS_ID);
+  const mixed=indicator==="net"&&branches.some(b=>b.id===PACAS_ID);
   const parts = ["Cobertura: " + coverage.known + "/" + coverage.expected + " sucursales verificables",
     ...(unknown?["Vigencia no verificable: "+list(day.cuts.unknownIds)]:[]),
     (mixed?"Registros existentes: ":"Cortes existentes: ") + day.cuts.presentIds.length + "/" + day.cuts.expected,
@@ -240,7 +242,8 @@ function dailyCoverageText(day, indicator, branches) {
 }
 function DailyCoverage({ day, indicator, branches }) {
   if (!day) return null;
-  const mixed=branches.some(b=>b.id===PACAS_ID);
+  if(indicator!=="net"&&day.activityCuts)day={...day,cuts:day.activityCuts};
+  const mixed=indicator==="net"&&branches.some(b=>b.id===PACAS_ID);
   const present = day.cuts.presentIds.length;
   const expected = day.cuts.expected;
   const pending = day.cuts.pendingIds.length;
@@ -924,7 +927,7 @@ function Daily({ rows, branches, initialBranch, coverage }) {
     <section className="lr2-panel lr6-daily">
       <div className="lr9-daily-header lr12-daily-header">
         <h2>Evolución diaria</h2>
-        {selectedIds.includes(PACAS_ID)&&<p className="lr3-note">Ventas y afluencia incluyen Pacas MX. Tickets, piezas, conversión y piezas por ticket: solo La Rousse; Pacas no disponible.</p>}
+        {selectedIds.includes(PACAS_ID)&&<p className="lr3-note">Solo ventas incluyen Pacas MX. Los indicadores de tienda corresponden exclusivamente a La Rousse; Pacas no disponible.</p>}
       </div>
       <div className="lr9-indicator-picker lr12-metric-tabs lr13-main-tabs"
         role="tablist" aria-label="Métrica principal de evolución diaria">
@@ -1442,7 +1445,7 @@ export default function LaRousseDashboard() {
   const mixed=Boolean(data?.pacasStatus);
   const financeOnly=mixed&&!branch;
   const subtotalTarget=mixed&&m.target===null&&m.targetKnown>0?(data.targets||[]).reduce((sum,target)=>sum+(cents(target.amount)??0n),0n):null;
-  const activityNote=financeOnly?"Solo La Rousse · Pacas no captura este indicador":null;
+  const activityNote=financeOnly?"Solo La Rousse · Pacas no participa en este indicador":branch===PACAS_ID?"No aplica a Pacas en Comercial":null;
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
     comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === coverage.through;
@@ -1514,7 +1517,7 @@ export default function LaRousseDashboard() {
             <section className="lr4-activity" aria-label="Indicadores de tienda">
               <Card label="Ticket promedio" value={money(m.average)} note={activityNote} />
               <Card label="Tickets" value={number(m.tickets.value)} note={activityNote} />
-              <Card label="Afluencia" value={number(m.footfall.value)} note={mixed&&reportedIncomplete?"Cobertura parcial de registros":null} />
+              <Card label="Afluencia" value={number(m.footfall.value)} note={activityNote} />
               <Card label="Piezas vendidas" value={number(m.pieces.value)} note={activityNote} />
               <Card label="Conversión" value={formatHundredths(m.conversion, "%")}
                 note={activityNote||(m.conversion === null ? "Datos incompletos o afluencia cero" : null)} />
