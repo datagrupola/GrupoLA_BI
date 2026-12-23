@@ -16,7 +16,7 @@ test("BI-01 shows conversion and pieces/ticket from the audited same-population 
 test("BI-02 queries the unfiltered month to preserve the GLOBAL cutoff with a selected branch", () => {
   assert.ok(src.includes('branch ? read("").catch(() => null)'));
   assert.ok(src.includes("const globalData = branch ? global : selected;"));
-  assert.match(src, /setGlobalCutoff\(commercialCutoffDate\(\s*globalData\?\.rows \|\| \[\], month,\s*coverageContext\(globalData\?\.branches, month, globalData\?\.queried_at\),\s*\)\)/);
+  assert.match(src, /setGlobalCutoff\(commercialCutoffDate\(\s*\(globalData\?\.rows \|\| \[\]\)\.filter\(row=>!branch\|\|branch===PACAS_ID\|\|row\.branch_id!==PACAS_ID\), month,\s*coverageContext\(globalData\?\.branches, month, globalData\?\.queried_at\),\s*\)\)/);
   assert.ok(src.includes("setGlobalCutoff(commercialCutoffDate("));
   assert.ok(src.includes("commercialProjection(rows, data?.targets || [], month, globalCutoff, coverage)"));
   assert.ok(!src.includes("setGlobalCutoff(commercialCutoffDate(selected.rows"));
@@ -96,9 +96,9 @@ test("forecast summarizes missing branch-day cuts in legible concise language", 
 test("Branch performance renders missing cuts (0 green, 1+ red) in desktop and mobile", () => {
   assert.match(src, /function branchMissingCuts\(projection\)/);
   assert.match(src, /projection\.knownMissingPairs/);
-  assert.match(src, /<th>Cortes faltantes<\/th>/);
-  assert.match(src, /<dt>Cortes faltantes<\/dt>/);
-  assert.equal(src.split("<MissingCuts projection={b.projection} />").length - 1, 2);
+  assert.match(src, /<th>\{data.pacasStatus\?"Registros faltantes":"Cortes faltantes"\}<\/th>/);
+  assert.match(src, /<dt>\{b.id===PACAS_ID\?"Capturas faltantes":"Cortes faltantes"\}<\/dt>/);
+  assert.equal(src.split("<MissingCuts projection={b.projection} capture={b.id===PACAS_ID} />").length - 1, 2);
   assert.match(src, /missing === 0 \? "zero" : "alert"/);
   assert.match(src, /missing === null \? "unavailable"/);
   assert.match(css, /\.lr15-missing-cuts--zero\{color:#146b38/);
@@ -139,9 +139,9 @@ test("F02: reported-sales completeness notice does not contradict goal progress"
   assert.ok(source.includes('(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
   assert.ok(source.includes("reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast)"));
   assert.ok(source.includes('reportedIncomplete && <p className="lr3-note">Ranking parcial:'));
-  assert.ok(source.includes("overall={m} reportedIncomplete={reportedIncomplete}"));
+  assert.ok(source.includes("overall={mixed&&reportedIncomplete?{...m,complete:false}:m} reportedIncomplete={reportedIncomplete}"));
   assert.ok(source.includes("overall.complete ? b.m.fullNet : null"));
-  assert.ok(source.includes('note={!m.complete && rows.length ? "Subtotal disponible'));
+  assert.ok(source.includes('note={(!m.complete||mixed&&reportedIncomplete) && rows.length ? "Subtotal disponible'));
   assert.ok(!source.includes("Venta mensual incompleta: no se calcula el avance"));
   assert.ok(source.includes("<GoalProgress metrics={goal} />"));
   assert.ok(source.includes("Sin datos suficientes para calcular el avance"));
