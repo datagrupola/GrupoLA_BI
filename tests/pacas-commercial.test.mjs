@@ -245,7 +245,8 @@ test("December monetary history changes vigencia only when accredited, without z
   assert.equal(withHistory.branches.find(b=>b.id===PACAS_ID).required_from,"2026-12-01");
   assert.deepEqual(withHistory.rows.filter(r=>r.branch_id===PACAS_ID).map(r=>r.date),["2026-12-01","2026-12-23","2026-12-24"]);
   assert.equal(m.sales.knownNet,253025n);
-  assert.equal(m.target,null);assert.equal(goal.target,null);assert.equal(forecast.projectedNet,null);
+  assert.equal(m.target,null);assert.equal(goal.target,null);
+  assert.equal(forecast.projectedNet,326824n);assert.equal(forecast.projectionProvisional,true);
   assert.equal(forecast.knownMissingPairs,21);assert.match(forecast.projectionReason,/faltan|incomplet/i);
   const baseline=metrics(f);
   for(const k of ["tickets","pieces","footfall","average","conversion","piecesPerTicket"])assert.deepEqual(m[k],baseline.m[k]);
@@ -254,7 +255,8 @@ test("December monetary history changes vigencia only when accredited, without z
   assert.equal(display.provisional,true);assert.equal(display.included,1);assert.equal(display.total,2);
   const own=metrics(composeCommercial(f,historySource([history("2026-12-01","10.25")]),PACAS_ID));
   assert.equal(own.m.sales.knownNet,1025n);assert.equal(own.m.footfall.value,null);assert.equal(own.m.tickets.value,null);
-  assert.equal(own.forecast.projectedNet,null);assert.equal(own.forecast.knownMissingPairs,23);
+  assert.equal(own.forecast.projectedNet,1324n);assert.equal(own.forecast.knownMissingPairs,23);
+  assert.equal(own.forecast.projectionProvisional,true);
   assert.deepEqual(metrics(composeCommercial(f,historySource([history("2026-12-01","10.25")]),branchId)),baseline);
   const other=composeCommercial(finance("2027-01",2,"2027-01-03T06:00:00Z"),source([capture("2027-01-01","3.00")],null,"2027-01"));
   assert.equal(other.branches.find(b=>b.id===PACAS_ID).required_from,PACAS_START);
@@ -266,7 +268,7 @@ test("December positive meta counts history and capture once, preserving project
   const data=composeCommercial(f,historySource(complete,"100.00"));
   const {m,goal,forecast}=metrics(data);
   assert.equal(m.sales.net,245100n);assert.equal(goal.fullNet,245100n);assert.equal(goal.target,320000n);
-  assert.equal(forecast.knownMissingPairs,0);assert.ok(forecast.projectedNet!==null);
+  assert.equal(forecast.knownMissingPairs,0);assert.ok(forecast.projectedNet!==null);assert.notEqual(forecast.projectionProvisional,true);
   const display=commercialGoalDisplayMetrics(data.rows,data.targets,metrics(data).context);
   assert.equal(display.fullNet,245100n);assert.equal(display.target,320000n);
 });
@@ -333,4 +335,121 @@ test("actual commercial SQL selects one source, complete normal capture wins, in
     if(db&&!db.closed)await db.close();
     rmSync(dir,{recursive:true,force:true});
   }
+});
+
+test("Pacas gaps use closed natural days, not observed days, for the provisional December projection",()=>{
+  const f=finance("2026-12",29,"2026-12-30T18:00:00Z");
+  const daily=Array.from({length:21},(_,i)=>history("2026-12-"+String(i+1).padStart(2,"0"),"100.00"));
+  const report=rows=>historySource(rows);
+  const combined=metrics(composeCommercial(f,report(daily)));
+  const own=metrics(composeCommercial(f,report(daily),PACAS_ID));
+  assert.equal(combined.forecast.projectionThrough,"2026-12-29");
+  assert.equal(combined.forecast.knownMissingPairs,8);
+  assert.equal(combined.forecast.countedPairs,50);assert.equal(combined.forecast.expectedPairs,58);
+  // $2,100 over 29 natural closed days × 31, plus Finance $3,100.
+  assert.equal(own.forecast.projectedNet,224483n);
+  assert.equal(own.forecast.observedDaily,10000n);
+  assert.equal(combined.forecast.projectedNet,534483n);
+  assert.equal(combined.forecast.projectionProvisional,true);
+  assert.equal(own.forecast.projectionProvisional,true);
+  assert.match(combined.forecast.projectionReason,/Proyección provisional.*faltan registros de Pacas/);
+  assert.equal(combined.incomplete,true);
+  assert.equal(combined.m.target,null);assert.equal(combined.goal.remaining,null);
+  // Today's open sale is not included in this closed-day projection.
+  assert.equal(metrics(composeCommercial(f,report([...daily,capture("2026-12-30","9800.00")]))).forecast.projectedNet,534483n);
+  const complete=Array.from({length:29},(_,i)=>history("2026-12-"+String(i+1).padStart(2,"0"),"100.00"));
+  const normal=metrics(composeCommercial(f,report(complete))).forecast;
+  assert.equal(normal.projectedNet,620000n);assert.equal(normal.knownMissingPairs,0);
+  assert.notEqual(normal.projectionProvisional,true);assert.equal(normal.projectionReason,null);
+  // No other KPI or Finance-only selection changes.
+  const baseline=metrics(f);
+  for(const k of ["tickets","pieces","footfall","average","conversion","piecesPerTicket"])
+    assert.deepEqual(combined.m[k],baseline.m[k]);
+  assert.deepEqual(metrics(composeCommercial(f,report(daily),branchId)),baseline);
+});
+
+test("provisional exception fails closed for Finance holes/invalid cuts, Pacas unavailable or no comparable closed sales",()=>{
+  const f=finance("2026-12",29,"2026-12-30T18:00:00Z");
+  const pac=historySource([history("2026-12-01","100")]);
+  const blocked=data=>{
+    const {forecast}=metrics(data);
+    assert.equal(forecast.projectedNet,null);assert.notEqual(forecast.projectionProvisional,true);
+  };
+  for(const rows of [
+    f.rows.slice(1),
+    f.rows.map((r,i)=>i===0?{...r,state:"VOID"}:r),
+    f.rows.map((r,i)=>i===0?{...r,net_sales:null}:r),
+  ])blocked(composeCommercial({...f,rows},pac));
+  blocked(composeCommercial(f,null));
+  blocked(composeCommercial(f,source()));
+  blocked(composeCommercial(f,historySource([history("2026-12-30","100")])));
+  blocked(composeCommercial(f,{...pac,rows:pac.rows.map(r=>({...r,net_sales:null}))}));
+  const noClosed=finance("2026-12",0,"2026-12-01T12:00:00Z");
+  blocked(composeCommercial(noClosed,pac,PACAS_ID));
+  // A reported zero is a valid capture (unlike absence).
+  const zero=metrics(composeCommercial(f,historySource([history("2026-12-01","0")]),PACAS_ID)).forecast;
+  assert.equal(zero.projectedNet,0n);assert.equal(zero.projectionProvisional,true);
+});
+
+test("ordinary months retain global natural-day divisor, do not waive Finance coverage, and visibly mark Pacas gaps",()=>{
+  const f=finance("2027-01",10,"2027-01-11T06:00:00Z");
+  const pac=source([capture("2027-01-01","100"),capture("2027-01-02","200")],null,"2027-01");
+  const report=metrics(composeCommercial(f,pac)).forecast;
+  assert.equal(report.cutoffDay,10);assert.equal(report.projectedNet,403000n);
+  assert.equal(report.knownMissingPairs,8);assert.equal(report.projectionProvisional,true);
+  assert.equal(report.projectionThrough,undefined);
+  const financeGap={...f,rows:f.rows.slice(1)};
+  const blocked=metrics(composeCommercial(financeGap,pac)).forecast;
+  assert.equal(blocked.projectedNet,null);assert.notEqual(blocked.projectionProvisional,true);
+  // Standalone Finance keeps its existing ordinary-month partial projection and diagnostic.
+  const unchanged=metrics(financeGap).forecast;
+  assert.equal(unchanged.projectedNet,279000n);assert.equal(unchanged.knownMissingPairs,1);
+  assert.deepEqual(metrics(composeCommercial(financeGap,pac,branchId)).forecast,unchanged);
+  const openOnly=source([capture("2027-01-11","300")],null,"2027-01");
+  const missing=metrics(composeCommercial(f,openOnly,PACAS_ID)).forecast;
+  assert.equal(missing.projectedNet,null);assert.notEqual(missing.projectionProvisional,true);
+});
+
+test("provisional projection rejects future and invalid selected dates and cutoff, in both calendar regimes",()=>{
+  const f=finance("2027-01",10,"2027-01-11T06:00:00Z");
+  const pac=source([capture("2027-01-01","100")],null,"2027-01");
+  const c=composeCommercial(f,pac), ctx=metrics(c).context;
+  const evaluate=(rows=c.rows,cutoff=commercialCutoffDate(rows,c.month,ctx),closed=false)=>
+    commercialProjection(rows,c.targets,c.month,cutoff,ctx,closed);
+  const expectBlocked=(rows,cutoff,closed)=>{
+    const result=evaluate(rows,cutoff,closed);
+    assert.equal(result.projectedNet,null);
+    assert.notEqual(result.projectionProvisional,true);
+    assert.match(result.projectionReason,/Fechas no válidas/);
+  };
+  assert.equal(evaluate().projectedNet,341000n);
+  assert.equal(evaluate().knownMissingPairs,9);
+  // Source schema currently admits a future date within the queried month.
+  const future=composeCommercial(f,source([capture("2027-01-01","100"),
+    capture("2027-01-20","99000")],null,"2027-01"));
+  for(const closed of [false,true]){
+    expectBlocked(future.rows,undefined,closed);
+    for(const date of ["2027-01-00","2027-01-32","2027-02-01","invalid"])
+      expectBlocked([...c.rows,{...pac.rows[0],date}],"2027-01-10",closed);
+    for(const cutoff of ["2027-01-20","2027-01-32","2027-02-01",null])
+      expectBlocked(c.rows,cutoff,closed);
+  }
+  const own=composeCommercial(f,pac,PACAS_ID);
+  for(const closed of [false,true]){
+    const invalid=commercialProjection(own.rows,own.targets,c.month,"2027-01-20",ctx,closed);
+    assert.equal(invalid.projectedNet,null);
+    assert.notEqual(invalid.projectionProvisional,true);
+    assert.match(invalid.projectionReason,/Fechas no válidas/);
+    const valid=commercialProjection(own.rows,own.targets,c.month,"2027-01-10",ctx,closed);
+    assert.equal(valid.projectedNet,31000n);
+    assert.equal(valid.globalDate,"2027-01-10");
+    assert.equal(valid.observedDaily,10000n);
+    assert.equal(valid.projectionProvisional,true);
+  }
+  const today=composeCommercial(f,source([capture("2027-01-01","100"),
+    capture("2027-01-11","100")],null,"2027-01"));
+  assert.equal(evaluate(today.rows).projectedNet,338182n);
+  assert.equal(evaluate(today.rows,undefined,true).projectedNet,341000n);
+  assert.equal(evaluate(today.rows,undefined,true).projectionProvisional,true);
+  assert.deepEqual(metrics(composeCommercial(f,pac,branchId)),metrics(f));
 });
