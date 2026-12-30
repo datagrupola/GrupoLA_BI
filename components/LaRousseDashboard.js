@@ -44,6 +44,7 @@ const metricIconPaths = {
   "Meta mensual": "M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8 M17 4h3v3",
   "Avance contra meta": "M3 17a9 9 0 1 1 18 0 M12 15l5-5 M5 14l2 1 M12 7v2",
   "Proyección de cierre": "M3 4v16h18 M6 15l5-5 3 2 6-7 M16 5h4v4",
+  "Proyección provisional": "M3 4v16h18 M6 15l5-5 3 2 6-7 M16 5h4v4",
   "Ticket promedio": "M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M9 9h6 M9 13h6",
   "Tickets": "M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z M15 8v2 M15 14v2",
   "Afluencia": "M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M5 20v-2a7 7 0 0 1 14 0v2 M18 5a3 3 0 0 1 0 6 M20 14l2 3",
@@ -82,11 +83,9 @@ function GoalProgress({ metrics }) {
   const width = visualProgress(metrics.fullNet, metrics.target);
   const label = percent(metrics.fullNet, metrics.target);
   return (
-    <article className="lr4-goal" aria-label={metrics.provisional ? "Avance provisional · sucursales con meta" : "Avance contra meta"}>
+    <article className="lr4-goal" aria-label={metrics.provisional ? "Avance provisional · sucursales con meta" : "Avance contra meta"}
+      aria-describedby={(metrics.provisional || metrics.pacasExcluded || metrics.metaCount != null) ? "lr8-goal-context" : undefined}>
       <MetricLabel>Avance contra meta</MetricLabel>
-      {metrics.provisional && <small className="lr2-metric-foot">Avance provisional · sucursales con meta ({metrics.included}/{metrics.total})</small>}
-      {metrics.pacasExcluded && <small className="lr2-metric-foot">Pacas MX excluida por datos no comparables.</small>}
-      {metrics.metaCount != null && <small className="lr2-metric-foot">Metas utilizables: {metrics.metaCount}/{metrics.total} sucursales.</small>}
       <strong className="lr8-goal-value">{label}</strong>
       <div className="lr8-goal-details">
         <div className={"lr4-track" + (width === null ? " lr4-track-empty" : "")}
@@ -105,21 +104,34 @@ function GoalProgress({ metrics }) {
     </article>
   );
 }
-function Forecast({ forecast, mixed=false }) {
+function Forecast({ forecast, mixed=false, metrics }) {
   const missingCuts = forecast.knownMissingPairs;
   const date = (value) => value ? new Intl.DateTimeFormat("es-MX", {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
   }).format(new Date(value + "T00:00:00Z")) : "No disponible";
   return (
-    <article className="lr7-forecast">
+    <>
+    <article className="lr7-forecast" aria-describedby="lr8-forecast-context">
       <MetricLabel>{forecast.projectionProvisional? "Proyección provisional":"Proyección de cierre"}</MetricLabel>
       <strong className="lr7-forecast-value">{money(forecast.projectedNet)}</strong>
-      <div className="lr8-forecast-support">
+      <div className="lr8-projection-pace"><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
+    </article>
+    <aside className="lr8-forecast-support" aria-label="Contexto de los indicadores">
+      {(metrics.provisional || metrics.pacasExcluded || metrics.metaCount != null) && <div className="lr8-kpi-context-block" id="lr8-goal-context">
+        <span className="lr8-context-title">Avance contra meta</span>
+      {metrics.provisional && <small className="lr2-metric-foot">Avance provisional · sucursales con meta ({metrics.included}/{metrics.total})</small>}
+      {metrics.pacasExcluded && <small className="lr2-metric-foot">Pacas MX excluida por datos no comparables.</small>}
+      {metrics.metaCount != null && <small className="lr2-metric-foot">Metas utilizables: {metrics.metaCount}/{metrics.total} sucursales.</small>}
+      </div>}
+      <div className="lr8-kpi-context-block">
+        <span className="lr8-context-title">Período de referencia</span>
         <div className="lr7-forecast-details">
-          <div><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
           <div><span>{mixed?"Último reporte global":"Corte global"}</span><b>{date(forecast.globalDate)}</b></div>
         </div>
         {forecast.projectionThrough && <small>Proyección al cierre del {date(forecast.projectionThrough)} (CDMX).</small>}
+      </div>
+      <div className="lr8-kpi-context-block" id="lr8-forecast-context">
+        <span className="lr8-context-title">Cobertura de la proyección</span>
         {forecast.expectedPairs !== null && (
           <small className="lr7-forecast-warning">
             Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} {mixed?"registros exigibles (Finance y Pacas).":"cortes exigibles."}
@@ -148,7 +160,8 @@ function Forecast({ forecast, mixed=false }) {
           </small>
         )}
       </div>
-    </article>
+    </aside>
+    </>
   );
 }
 function CutReview({ rows, confirmed }) {
@@ -1586,7 +1599,7 @@ export default function LaRousseDashboard() {
               <Card label="Meta mensual" value={money(m.target??subtotalTarget)}
                 note={subtotalTarget!==null?"Subtotal de metas disponibles · meta consolidada incompleta":m.targetKnown < data.targets.length ? "Faltan metas por configurar" : null} />
               <GoalProgress metrics={goal} />
-              <Forecast forecast={forecast} mixed={mixed} />
+              <Forecast forecast={forecast} mixed={mixed} metrics={goal} />
             </section>
             <section className="lr4-activity" aria-label="Indicadores de tienda">
               <Card label="Ticket promedio" value={money(m.average)} note={activityNote} />
