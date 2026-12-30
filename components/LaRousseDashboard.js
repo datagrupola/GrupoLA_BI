@@ -114,24 +114,15 @@ function Forecast({ forecast, mixed=false, metrics }) {
     <article className="lr7-forecast" aria-describedby="lr8-forecast-context">
       <MetricLabel>{forecast.projectionProvisional? "Proyección provisional":"Proyección de cierre"}</MetricLabel>
       <strong className="lr7-forecast-value">{money(forecast.projectedNet)}</strong>
-      <div className="lr8-projection-pace"><span>Ritmo diario de venta</span><b>{money(forecast.observedDaily)} / día reportado</b></div>
+      <div className="lr8-projection-pace" role="group" aria-label="Ritmo diario de venta"><b>{money(forecast.observedDaily)}</b> / día reportado</div>
     </article>
     <aside className="lr8-forecast-support" aria-label="Contexto de los indicadores">
-      {(metrics.provisional || metrics.pacasExcluded || metrics.metaCount != null) && <div className="lr8-kpi-context-block" id="lr8-goal-context">
-        <span className="lr8-context-title">Avance contra meta</span>
+      {(metrics.provisional || metrics.pacasExcluded || metrics.metaCount != null) && <div className="lr8-kpi-context-inline" id="lr8-goal-context">
       {metrics.provisional && <small className="lr2-metric-foot">Avance provisional · sucursales con meta ({metrics.included}/{metrics.total})</small>}
       {metrics.pacasExcluded && <small className="lr2-metric-foot">Pacas MX excluida por datos no comparables.</small>}
       {metrics.metaCount != null && <small className="lr2-metric-foot">Metas utilizables: {metrics.metaCount}/{metrics.total} sucursales.</small>}
       </div>}
-      <div className="lr8-kpi-context-block">
-        <span className="lr8-context-title">Período de referencia</span>
-        <div className="lr7-forecast-details">
-          <div><span>{mixed?"Último reporte global":"Corte global"}</span><b>{date(forecast.globalDate)}</b></div>
-        </div>
-        {forecast.projectionThrough && <small>Proyección al cierre del {date(forecast.projectionThrough)} (CDMX).</small>}
-      </div>
-      <div className="lr8-kpi-context-block" id="lr8-forecast-context">
-        <span className="lr8-context-title">Cobertura de la proyección</span>
+      <div className="lr8-kpi-context-inline" id="lr8-forecast-context">
         {forecast.expectedPairs !== null && (
           <small className="lr7-forecast-warning">
             Cobertura: {forecast.countedPairs}/{forecast.expectedPairs} {mixed?"registros exigibles (Finance y Pacas).":"cortes exigibles."}
@@ -154,12 +145,22 @@ function Forecast({ forecast, mixed=false, metrics }) {
               {mixed?"Último reporte de la selección:":"Último corte de la selección:"} {date(forecast.scopedDate)}.
             </small>
           )}
-        {(forecast.projectedNet === null || forecast.projectionProvisional) && (
+        {forecast.projectedNet === null && (
           <small className="lr7-forecast-warning">
             {forecast.projectionReason || "Sin proyección comparable o sin fecha global verificada."}
           </small>
         )}
       </div>
+      <details className="lr8-kpi-details">
+        <summary>Detalle de proyección</summary>
+        <div>
+          <small>{mixed?"Último reporte global":"Corte global"}: <b>{date(forecast.globalDate)}</b>.</small>
+          {forecast.projectionThrough && <small>Proyección al cierre del {date(forecast.projectionThrough)} (CDMX).</small>}
+          {forecast.projectedNet !== null && forecast.projectionProvisional && <small className="lr7-forecast-warning">
+            {forecast.projectionReason || "Sin proyección comparable o sin fecha global verificada."}
+          </small>}
+        </div>
+      </details>
     </aside>
     </>
   );
@@ -1532,7 +1533,7 @@ export default function LaRousseDashboard() {
   const mixed=Boolean(data?.pacasStatus);
   const financeOnly=mixed&&!branch;
   const subtotalTarget=mixed&&m.target===null&&m.targetKnown>0?(data.targets||[]).reduce((sum,target)=>sum+(cents(target.amount)??0n),0n):null;
-  const activityNote=financeOnly?"Solo La Rousse · Pacas no participa en este indicador":branch===PACAS_ID?"No aplica a Pacas en Comercial":null;
+  const activityNote=financeOnly?"Solo La Rousse · Pacas no participa en estos indicadores":branch===PACAS_ID?"No aplican a Pacas en Comercial":null;
   const currentComparison = comparisonExtra &&
     comparisonExtra.month === month && comparisonExtra.branch === branch &&
     comparisonExtra.mode === comparisonMode && comparisonExtra.cutoff === coverage.through;
@@ -1590,8 +1591,10 @@ export default function LaRousseDashboard() {
       ) : (
         data && (
           <>
-            {(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>}
-            {mixed && <p className="lr4-coverage">Pacas MX: {data.pacasStatus==="UNAVAILABLE"?"fuente de captura no disponible; consolidado parcial.":data.pacasStatus==="PRE_VIGENCIA"?"sin captura antes de la vigencia.":"captura propia, no cortes aprobados por Finance."}</p>}
+            {((rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete || mixed) && <p className="lr4-coverage lr8-coverage-line">
+              {(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <span>Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</span>}
+              {mixed && <span>Pacas MX: {data.pacasStatus==="UNAVAILABLE"?"fuente de captura no disponible; consolidado parcial.":data.pacasStatus==="PRE_VIGENCIA"?"sin captura antes de la vigencia.":"captura propia, no cortes aprobados por Finance."}</span>}
+            </p>}
             <section className="lr4-lead" aria-label="Indicadores principales">
               <Card hero label="Venta neta"
                 value={m.sales.known ? money(m.sales.knownNet) : "No disponible"}
@@ -1601,15 +1604,16 @@ export default function LaRousseDashboard() {
               <GoalProgress metrics={goal} />
               <Forecast forecast={forecast} mixed={mixed} metrics={goal} />
             </section>
-            <section className="lr4-activity" aria-label="Indicadores de tienda">
-              <Card label="Ticket promedio" value={money(m.average)} note={activityNote} />
-              <Card label="Tickets" value={number(m.tickets.value)} note={activityNote} />
-              <Card label="Afluencia" value={number(m.footfall.value)} note={activityNote} />
-              <Card label="Piezas vendidas" value={number(m.pieces.value)} note={activityNote} />
+            <section className="lr4-activity" aria-label="Indicadores de tienda" aria-describedby={activityNote ? "lr8-activity-scope" : undefined}>
+              {activityNote && <p id="lr8-activity-scope" className="lr8-activity-scope">{activityNote}</p>}
+              <Card label="Ticket promedio" value={money(m.average)} />
+              <Card label="Tickets" value={number(m.tickets.value)} />
+              <Card label="Afluencia" value={number(m.footfall.value)} />
+              <Card label="Piezas vendidas" value={number(m.pieces.value)} />
               <Card label="Conversión" value={formatHundredths(m.conversion, "%")}
-                note={activityNote||(m.conversion === null ? "Datos incompletos o afluencia cero" : null)} />
+                note={!activityNote && m.conversion === null ? "Datos incompletos o afluencia cero" : null} />
               <Card label="Piezas por ticket" value={formatHundredths(m.piecesPerTicket)}
-                note={activityNote||(m.piecesPerTicket === null ? "Datos incompletos o tickets cero" : null)} />
+                note={!activityNote && m.piecesPerTicket === null ? "Datos incompletos o tickets cero" : null} />
             </section>
             {!rows.length && (
               <div role="status" className="lr2-empty">

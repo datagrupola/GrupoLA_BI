@@ -136,7 +136,7 @@ test("Missing cuts are 1 for 15/16, 0 for 16/16, and unavailable without a globa
 
 test("F02: reported-sales completeness notice does not contradict goal progress", () => {
   const source = src;
-  assert.ok(source.includes('(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <p className="lr4-coverage">Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</p>'));
+  assert.ok(source.includes('(rows.length > 0 || forecast.knownMissingPairs > 0) && reportedIncomplete && <span>Venta mensual reportada incompleta: faltan datos comparables de una o más sucursales.</span>'));
   assert.ok(source.includes("reportedIncomplete = hasIncompleteReportedSales(rows, data?.targets || [], coverage, m, forecast)"));
   assert.ok(source.includes('reportedIncomplete && <p className="lr3-note">Ranking parcial:'));
   assert.ok(source.includes("overall={mixed&&reportedIncomplete?{...m,complete:false}:m} reportedIncomplete={reportedIncomplete}"));
@@ -148,7 +148,10 @@ test("F02: reported-sales completeness notice does not contradict goal progress"
 });
 
 test("F01 store indicators consistently explain the separate La Rousse cohort",()=>{
-  assert.match(src, /<Card label="Afluencia" value=\{number\(m.footfall.value\)\} note=\{activityNote\}/);
+  assert.match(src, /<Card label="Afluencia" value=\{number\(m.footfall.value\)\} \/>/);
+  assert.match(src, /aria-describedby=\{activityNote \? "lr8-activity-scope" : undefined\}/);
+  assert.equal(src.split('id="lr8-activity-scope"').length-1,1);
+  assert.doesNotMatch(src,/note=\{activityNote/);
   assert.match(src, /Solo ventas incluyen Pacas MX\. Los indicadores de tienda corresponden exclusivamente a La Rousse/);
   assert.match(src, /if\(indicator!=="net"&&day.activityCuts\)day=\{\.\.\.day,cuts:day.activityCuts\}/);
   assert.doesNotMatch(src,/Ventas y afluencia incluyen Pacas MX/);
@@ -164,7 +167,10 @@ test("F03 provisional global goal is explicitly scoped to the positive-target co
 
 test("provisional Pacas projection is labelled in principal card and desktop/mobile ranking without hiding warnings",()=>{
   assert.match(src,/forecast\.projectionProvisional\?\s*"Proyección provisional":"Proyección de cierre"/);
-  assert.match(src,/forecast\.projectedNet === null \|\| forecast\.projectionProvisional/);
+  assert.match(src,/forecast\.projectedNet === null &&/);
+  assert.match(src,/forecast\.projectedNet !== null && forecast\.projectionProvisional/);
+  assert.match(src, /<summary>Detalle de proyección<\/summary>/);
+  assert.doesNotMatch(src, /lr8-context-title/);
   assert.match(src,/b\.projection\.projectionProvisional&&<small> Proyección provisional<\/small>/);
   assert.match(src,/b\.projection\.projectionProvisional\s*\? <small>Proyección provisional: \{money\(b\.projection\.projectedNet\)\}<\/small>/);
   assert.match(src,/\{missingCuts\} \{mixed\?"registros faltantes"/);
