@@ -305,18 +305,20 @@ button,input,select { font:inherit; }
 .lr8-goal-details .lr4-track { height:9px; }
 .lr8-goal-details small { color:#64748b; font-size:12px; line-height:1.5; }
 .lr8-goal-details small strong { color:#203858; font-weight:800; }
-.lr8-projection-pace { display:grid; gap:3px; font-size:11px; line-height:1.35; color:#526783; }
+.lr8-projection-pace { font-size:11px; line-height:1.4; color:#526783; }
 .lr8-projection-pace b { color:#203858; font-weight:750; }
-.lr8-forecast-support { align-self:stretch; width:100%; min-width:0; display:grid; grid-column:1/-1;
-  grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:12px 22px;
-  background:#fff; border:1px solid #e3e9f2; border-radius:12px; padding:12px 17px; }
-.lr8-kpi-context-block { display:grid; align-content:start; gap:4px; min-width:0; }
-.lr8-kpi-context-block small { font-size:11px; line-height:1.45; color:#526783; overflow-wrap:anywhere; }
-.lr8-context-title { font-size:11px; font-weight:800; color:#263f61; }
-.lr8 .lr7-forecast-details { display:grid; gap:3px; }
-.lr8 .lr7-forecast-details > div { display:flex; gap:4px 8px; align-items:baseline; flex-wrap:wrap; }
-.lr8 .lr7-forecast-details b { overflow-wrap:anywhere; }
-.lr8 .lr8-kpi-context-block .lr7-forecast-warning { font-size:11px; margin:0; color:#79551e; }
+.lr8-forecast-support { align-self:stretch; width:100%; min-width:0; grid-column:1/-1;
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 16px; padding:0 3px 3px;
+  font-size:12px; line-height:1.5; color:#526783; }
+.lr8-kpi-context-inline { display:flex; flex-wrap:wrap; gap:4px 12px; min-width:0; }
+.lr8-kpi-context-inline small { font-size:12px; line-height:1.5; color:#526783; overflow-wrap:anywhere; }
+.lr8 .lr8-forecast-support .lr7-forecast-warning { font-size:12px; margin:0; color:#79551e; }
+.lr8-kpi-details { min-width:0; }
+.lr8-kpi-details summary { cursor:pointer; color:#284c83; font-weight:700; }
+.lr8-kpi-details summary:focus-visible { outline:2px solid #284c83; outline-offset:3px; }
+.lr8-kpi-details > div { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:4px; }
+.lr8-activity-scope { grid-column:1/-1; margin:0 3px -4px; color:#526783; font-size:12px; line-height:1.5; }
+.lr8-coverage-line { display:flex; flex-wrap:wrap; gap:3px 12px; padding:8px 12px; margin:4px 0 12px; }
 
 .lr8-review {
   display:grid;
