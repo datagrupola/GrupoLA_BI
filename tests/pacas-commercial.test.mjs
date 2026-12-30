@@ -409,3 +409,47 @@ test("ordinary months retain global natural-day divisor, do not waive Finance co
   const missing=metrics(composeCommercial(f,openOnly,PACAS_ID)).forecast;
   assert.equal(missing.projectedNet,null);assert.notEqual(missing.projectionProvisional,true);
 });
+
+test("provisional projection rejects future and invalid selected dates and cutoff, in both calendar regimes",()=>{
+  const f=finance("2027-01",10,"2027-01-11T06:00:00Z");
+  const pac=source([capture("2027-01-01","100")],null,"2027-01");
+  const c=composeCommercial(f,pac), ctx=metrics(c).context;
+  const evaluate=(rows=c.rows,cutoff=commercialCutoffDate(rows,c.month,ctx),closed=false)=>
+    commercialProjection(rows,c.targets,c.month,cutoff,ctx,closed);
+  const expectBlocked=(rows,cutoff,closed)=>{
+    const result=evaluate(rows,cutoff,closed);
+    assert.equal(result.projectedNet,null);
+    assert.notEqual(result.projectionProvisional,true);
+    assert.match(result.projectionReason,/Fechas no válidas/);
+  };
+  assert.equal(evaluate().projectedNet,341000n);
+  assert.equal(evaluate().knownMissingPairs,9);
+  // Source schema currently admits a future date within the queried month.
+  const future=composeCommercial(f,source([capture("2027-01-01","100"),
+    capture("2027-01-20","99000")],null,"2027-01"));
+  for(const closed of [false,true]){
+    expectBlocked(future.rows,undefined,closed);
+    for(const date of ["2027-01-00","2027-01-32","2027-02-01","invalid"])
+      expectBlocked([...c.rows,{...pac.rows[0],date}],"2027-01-10",closed);
+    for(const cutoff of ["2027-01-20","2027-01-32","2027-02-01",null])
+      expectBlocked(c.rows,cutoff,closed);
+  }
+  const own=composeCommercial(f,pac,PACAS_ID);
+  for(const closed of [false,true]){
+    const invalid=commercialProjection(own.rows,own.targets,c.month,"2027-01-20",ctx,closed);
+    assert.equal(invalid.projectedNet,null);
+    assert.notEqual(invalid.projectionProvisional,true);
+    assert.match(invalid.projectionReason,/Fechas no válidas/);
+    const valid=commercialProjection(own.rows,own.targets,c.month,"2027-01-10",ctx,closed);
+    assert.equal(valid.projectedNet,31000n);
+    assert.equal(valid.globalDate,"2027-01-10");
+    assert.equal(valid.observedDaily,10000n);
+    assert.equal(valid.projectionProvisional,true);
+  }
+  const today=composeCommercial(f,source([capture("2027-01-01","100"),
+    capture("2027-01-11","100")],null,"2027-01"));
+  assert.equal(evaluate(today.rows).projectedNet,338182n);
+  assert.equal(evaluate(today.rows,undefined,true).projectedNet,341000n);
+  assert.equal(evaluate(today.rows,undefined,true).projectionProvisional,true);
+  assert.deepEqual(metrics(composeCommercial(f,pac,branchId)),metrics(f));
+});
