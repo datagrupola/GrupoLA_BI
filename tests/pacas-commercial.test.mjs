@@ -231,3 +231,106 @@ test("F03: preserve Pacas activation and explicit unavailable-source fallback in
   assert.equal(display(badFinance).remaining,null);
   assert.equal(display(badFinance).provisional,undefined);
 });
+
+const history=(date,net_sales)=>({date,net_sales,brands:null,origin:"HISTORY"});
+const historySource=(rows,target=null,month="2026-12")=>validatePacasCommercial({
+  schema:"pacas-commercial-capture-v1",month,rows,target,history_present:true,
+},month);
+test("December monetary history changes vigencia only when accredited, without zeros or other KPIs",()=>{
+  const f=finance("2026-12",24,"2026-12-25T06:00:00Z");
+  const without=composeCommercial(f,source());
+  assert.equal(without.branches.find(b=>b.id===PACAS_ID).required_from,PACAS_START);
+  const withHistory=composeCommercial(f,historySource([history("2026-12-01","10.25"),history("2026-12-23","100.00"),capture("2026-12-24","20.00")]));
+  const {m,forecast,goal,context}=metrics(withHistory);
+  assert.equal(withHistory.branches.find(b=>b.id===PACAS_ID).required_from,"2026-12-01");
+  assert.deepEqual(withHistory.rows.filter(r=>r.branch_id===PACAS_ID).map(r=>r.date),["2026-12-01","2026-12-23","2026-12-24"]);
+  assert.equal(m.sales.knownNet,253025n);
+  assert.equal(m.target,null);assert.equal(goal.target,null);assert.equal(forecast.projectedNet,null);
+  assert.equal(forecast.knownMissingPairs,21);assert.match(forecast.projectionReason,/faltan|incomplet/i);
+  const baseline=metrics(f);
+  for(const k of ["tickets","pieces","footfall","average","conversion","piecesPerTicket"])assert.deepEqual(m[k],baseline.m[k]);
+  const display=commercialGoalDisplayMetrics(withHistory.rows,withHistory.targets,context);
+  assert.equal(display.fullNet,baseline.goal.fullNet);assert.equal(display.target,baseline.goal.target);
+  assert.equal(display.provisional,true);assert.equal(display.included,1);assert.equal(display.total,2);
+  const own=metrics(composeCommercial(f,historySource([history("2026-12-01","10.25")]),PACAS_ID));
+  assert.equal(own.m.sales.knownNet,1025n);assert.equal(own.m.footfall.value,null);assert.equal(own.m.tickets.value,null);
+  assert.equal(own.forecast.projectedNet,null);assert.equal(own.forecast.knownMissingPairs,23);
+  assert.deepEqual(metrics(composeCommercial(f,historySource([history("2026-12-01","10.25")]),branchId)),baseline);
+  const other=composeCommercial(finance("2027-01",2,"2027-01-03T06:00:00Z"),source([capture("2027-01-01","3.00")],null,"2027-01"));
+  assert.equal(other.branches.find(b=>b.id===PACAS_ID).required_from,PACAS_START);
+  assert.equal(mergeCommercialCatalogs([other.branches,withHistory.branches],mergeCoverageCatalogs).find(b=>b.id===PACAS_ID).required_from,"2026-12-01");
+});
+test("December positive meta counts history and capture once, preserving projection when complete",()=>{
+  const f=finance("2026-12",24,"2026-12-25T06:00:00Z");
+  const complete=Array.from({length:24},(_,i)=>i<23?history("2026-12-"+String(i+1).padStart(2,"0"),"2.00"):capture("2026-12-24","5.00"));
+  const data=composeCommercial(f,historySource(complete,"100.00"));
+  const {m,goal,forecast}=metrics(data);
+  assert.equal(m.sales.net,245100n);assert.equal(goal.fullNet,245100n);assert.equal(goal.target,320000n);
+  assert.equal(forecast.knownMissingPairs,0);assert.ok(forecast.projectedNet!==null);
+  const display=commercialGoalDisplayMetrics(data.rows,data.targets,metrics(data).context);
+  assert.equal(display.fullNet,245100n);assert.equal(display.target,320000n);
+});
+test("history provenance and dates fail closed; duplicate/rejected sales cannot enter commercial rows",()=>{
+  for(const rows of [[history("2026-11-30","1.00")],[history("2026-12-32","1.00")],
+    [history("2026-12-01","-1")],[history("2026-12-01","1.001")],[{...history("2026-12-01","1.00"),brands:4}],
+    [history("2026-12-01","1.00"),capture("2026-12-01","2.00")],[{...history("2026-12-01","1.00"),origin:"UNKNOWN"}],[]])
+    assert.throws(()=>historySource(rows));
+  assert.throws(()=>historySource([history("2027-01-01","1.00")],null,"2027-01"));
+  assert.throws(()=>source([history("2026-12-23","1.00")]));
+});
+
+const pglitePath=process.env.PACAS_PGLITE_MODULE;
+const migrations=process.env.PACAS_HISTORY_MIGRATIONS;
+test("actual commercial SQL selects one source, complete normal capture wins, incomplete fallback, no history across months",
+  {skip:!pglitePath||!migrations},async()=>{
+  const {PGlite}=await import((await import("node:url")).pathToFileURL(pglitePath));
+  const {mkdtempSync,rmSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const dir=mkdtempSync(join(tmpdir(),"pacas-bi-history-pg-"));
+  let db;
+  try{
+    db=new PGlite(dir);await db.exec("create database pacas_operativo");await db.close();
+    db=new PGlite(dir,{database:"pacas_operativo"});
+    for(const n of ["001_pacas_operativo.sql","002_pacas_sales_history.sql"])await db.exec(readFileSync(join(migrations,n),"utf8"));
+    const route=readFileSync(new URL("../app/api/pacas/commercial/route.js",import.meta.url),"utf8");
+    const query=route.match(/const rows=await sql`([\s\S]*?)`;/)[1]
+      .replaceAll("${start}","$1").replaceAll("${PACAS_HISTORY_START}","$2").replaceAll("${PACAS_START}","$3");
+    assert.doesNotMatch(query,/\$\{/);
+    const read=async(month)=>{
+      const result=(await db.query(query,[month+"-01","2026-12-01",PACAS_START])).rows[0];
+      return {schema:"pacas-commercial-capture-v1",month,...result};
+    };
+    const brands=["Pacas de León","Pacas de Moroleón","Súrtidora de Moroleón","Pacas y Pallets"];
+    const fixture=async(date,amount,n=4)=>{
+      await db.query("insert into pacas_operativo.daily(capture_date,visits) values($1,1)",[date]);
+      for(const brand of brands.slice(0,n))await db.query("insert into pacas_operativo.brand_daily values($1,$2,1,$3,1,1)",[date,brand,amount]);
+    };
+    await fixture("2026-12-01","7");await fixture("2026-12-23","1");
+    let result=await read("2026-12");
+    assert.deepEqual(result.rows,[{date:"2026-12-23",net_sales:"4.00",brands:4,origin:"CAPTURE"}]);
+    assert.equal(result.history_present,false);assert.equal(result.target,null);
+    await fixture("2026-12-24","9",3);await fixture("2026-12-25","5");
+    assert.throws(()=>validatePacasCommercial({...result,rows:[{date:"2026-12-24",net_sales:"27.00",brands:3,origin:"CAPTURE"}]},"2026-12"));
+    const rows=[{date:"2026-12-01",net_sales:"100"},{date:"2026-12-02",net_sales:"3.50"},{date:"2026-12-24",net_sales:"12"}];
+    await db.query("select pacas_operativo.import_sales_history($1::jsonb,'VALIDATED_ONLY',$2)",[JSON.stringify(rows),"a".repeat(64)]);
+    // Effective reader role, no application owner shortcuts.
+    await db.exec("set role pacas_bi_reader");
+    result=await read("2026-12");
+    assert.equal(result.history_present,true);
+    assert.deepEqual(result.rows,[{date:"2026-12-01",net_sales:"28.00",brands:4,origin:"CAPTURE"},
+      {date:"2026-12-02",net_sales:"3.50",brands:null,origin:"HISTORY"},
+      {date:"2026-12-23",net_sales:"4.00",brands:4,origin:"CAPTURE"},
+      {date:"2026-12-24",net_sales:"12.00",brands:null,origin:"HISTORY"},
+      {date:"2026-12-25",net_sales:"20.00",brands:4,origin:"CAPTURE"}]);
+    const validated=validatePacasCommercial(result,"2026-12");
+    assert.equal(metrics(composeCommercial(finance("2026-12",25,"2026-12-26T06:00:00Z"),validated,PACAS_ID)).m.sales.net,6750n);
+    await db.exec("reset role");await fixture("2027-01-01","6");
+    result=await read("2027-01");
+    assert.equal(result.history_present,false);
+    assert.deepEqual(result.rows,[{date:"2027-01-01",net_sales:"24.00",brands:4,origin:"CAPTURE"}]);
+  }finally{
+    if(db&&!db.closed)await db.close();
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
