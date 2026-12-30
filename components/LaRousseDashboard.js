@@ -112,7 +112,7 @@ function Forecast({ forecast, mixed=false }) {
   }).format(new Date(value + "T00:00:00Z")) : "No disponible";
   return (
     <article className="lr7-forecast">
-      <MetricLabel>Proyección de cierre</MetricLabel>
+      <MetricLabel>{forecast.projectionProvisional? "Proyección provisional":"Proyección de cierre"}</MetricLabel>
       <strong className="lr7-forecast-value">{money(forecast.projectedNet)}</strong>
       <div className="lr8-forecast-support">
         <div className="lr7-forecast-details">
@@ -142,7 +142,7 @@ function Forecast({ forecast, mixed=false }) {
               {mixed?"Último reporte de la selección:":"Último corte de la selección:"} {date(forecast.scopedDate)}.
             </small>
           )}
-        {forecast.projectedNet === null && (
+        {(forecast.projectedNet === null || forecast.projectionProvisional) && (
           <small className="lr7-forecast-warning">
             {forecast.projectionReason || "Sin proyección comparable o sin fecha global verificada."}
           </small>
@@ -1283,7 +1283,7 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
                     : "No disponible"}
                   {!b.m.complete && <small> Parcial</small>}
                 </td>
-                <td title={b.projection.projectionReason || undefined}>{money(b.projection.projectedNet)}</td>
+                <td title={b.projection.projectionReason || undefined}>{money(b.projection.projectedNet)}{b.projection.projectionProvisional&&<small> Proyección provisional</small>}</td>
                 <td>{percent(b.projection.projectedNet, b.m.target)}</td>
                 <td>{money(b.m.target)}</td>
                 <td><div className="lr4-mini-progress">
@@ -1318,7 +1318,9 @@ function Branches({ data, selected, overall, reportedIncomplete, month, globalCu
                 <span className="lr16-ranking-mobile-name">{b.name}</span>
                 <span className="lr16-ranking-mobile-key">
                   <strong>{percent(b.projection.projectedNet, b.m.target)}</strong>
-                  <small>Proyección: {money(b.projection.projectedNet)}</small>
+                  {b.projection.projectionProvisional
+                    ? <small>Proyección provisional: {money(b.projection.projectedNet)}</small>
+                    : <small>Proyección: {money(b.projection.projectedNet)}</small>}
                   {b.projection.projectionReason && <small>{b.projection.projectionReason}</small>}
                   <small>Meta: {money(b.m.target)}</small>
                 </span>

@@ -161,3 +161,11 @@ test("F03 provisional global goal is explicitly scoped to the positive-target co
   assert.match(src,/Faltan <strong>\{money\(metrics.remaining\)\}<\/strong>\{metrics.provisional && " · misma cohorte"\}/);
   assert.match(src,/goal: commercialGoalMetrics\(scopedRows, scopedTargets,/);
 });
+
+test("provisional Pacas projection is labelled in principal card and desktop/mobile ranking without hiding warnings",()=>{
+  assert.match(src,/forecast\.projectionProvisional\?\s*"Proyección provisional":"Proyección de cierre"/);
+  assert.match(src,/forecast\.projectedNet === null \|\| forecast\.projectionProvisional/);
+  assert.match(src,/b\.projection\.projectionProvisional&&<small> Proyección provisional<\/small>/);
+  assert.match(src,/b\.projection\.projectionProvisional\s*\? <small>Proyección provisional: \{money\(b\.projection\.projectedNet\)\}<\/small>/);
+  assert.match(src,/\{missingCuts\} \{mixed\?"registros faltantes"/);
+});
